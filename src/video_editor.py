@@ -1,4 +1,4 @@
-"""FFmpeg video assembly: Ken Burns, xfade transitions, ASS burn-in, and -14 LUFS loudness."""
+"""FFmpeg video assembly: 1080x2120->1080x1920 watermark crop, smooth Ken Burns, xfade, ASS, -14 LUFS."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from src.config import (
     AUDIO_LUFS_TARGET,
     AUDIO_TRUE_PEAK,
     FONTS_DIR,
+    POLLINATIONS_HEIGHT,
     TAIL_PAD_SEC,
     TARGET_FPS,
     TARGET_HEIGHT,
@@ -22,7 +23,7 @@ from src.config import (
 
 logger = logging.getLogger(__name__)
 
-XFADE_TRANSITIONS = ("fade", "dissolve", "fadeblack")
+XFADE_TRANSITIONS = ("fade", "smoothleft", "smoothright", "dissolve", "fadeblack")
 
 
 def escape_ffmpeg_filter_path(path: Path) -> str:
@@ -40,12 +41,9 @@ def escape_ffmpeg_filter_path(path: Path) -> str:
 
 def compute_xfade_plan(
     scene_base_durations: Sequence[float],
-    transition_sec: float = 0.2,
+    transition_sec: float = 0.25,
 ) -> tuple[list[float], list[float]]:
-    """Return (clip_durations, xfade_offsets) so final merged duration equals sum(base_durations).
-
-    For clips i < N - 1, clip duration is extended by `transition_sec` to overlap with clip i+1.
-    """
+    """Return (clip_durations, xfade_offsets) so final merged duration equals sum(base_durations)."""
     n = len(scene_base_durations)
     if n == 0:
         raise ValueError("scene_base_durations ne peut pas être vide.")
@@ -75,7 +73,6 @@ def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: fl
         f"loudnorm=I={AUDIO_LUFS_TARGET}:TP={AUDIO_TRUE_PEAK}:LRA={AUDIO_LRA_TARGET}"
     )
 
-    # Pass 1: measure loudness
     measure_cmd = [
         "ffmpeg",
         "-y",
@@ -87,7 +84,7 @@ def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: fl
         "null",
         "-",
     ]
-    logger.info("Normalisation audio passe 1/2 (mesure LUFS cible %.1f)...", AUDIO_LUFS_TARGET)
+    logger.info("Normalisation audio passe 1/2 (cible %.1f LUFS)...", AUDIO_LUFS_TARGET)
     measure_res = subprocess.run(measure_cmd, capture_output=True, text=True)
     measured: dict[str, str] | None = None
     if measure_res.returncode == 0:
@@ -109,7 +106,7 @@ def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: fl
             f":linear=true"
             f",apad=pad_dur={pad_sec:.2f}"
         )
-        logger.info("Normalisation audio passe 2/2 (application linéaire -14 LUFS)...")
+        logger.info("Normalisation audio passe 2/2 (application linéaire %.1f LUFS)...", AUDIO_LUFS_TARGET)
     else:
         logger.warning("Mesure loudnorm JSON indisponible ; utilisation du mode 1 passe.")
         af_filter = f"{base_filter},apad=pad_dur={pad_sec:.2f}"
@@ -134,50 +131,54 @@ def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: fl
 
 
 def _build_ken_burns_expr(pattern_idx: int, frames: int) -> tuple[str, str, str]:
-    """Return (z_expr, x_expr, y_expr) for ultra-subtle cinema micro-motion (max 2%)."""
+    """Return (z_expr, x_expr, y_expr) for smooth, dynamic Ken Burns motion (max 7%)."""
     denom = max(1, frames - 1)
     mode = pattern_idx % 4
     if mode == 0:
-        # Ultra-subtle zoom in (1.00 -> 1.02)
+        # Smooth zoom in (1.00 -> 1.07)
         return (
-            f"1+0.02*on/{denom}",
+            f"1+0.07*on/{denom}",
             "iw/2-(iw/zoom/2)",
             "ih/2-(ih/zoom/2)",
         )
     if mode == 1:
-        # Ultra-subtle zoom out (1.02 -> 1.00)
+        # Smooth zoom out (1.07 -> 1.00)
         return (
-            f"1.02-0.02*on/{denom}",
+            f"1.07-0.07*on/{denom}",
             "iw/2-(iw/zoom/2)",
             "ih/2-(ih/zoom/2)",
         )
     if mode == 2:
-        # Micro horizontal drift left-to-right at 1.02 zoom
+        # Smooth pan left-to-right at 1.06 zoom
         return (
-            "1.02",
+            "1.06",
             f"(iw-iw/zoom)*on/{denom}",
             "ih/2-(ih/zoom/2)",
         )
-    # Micro horizontal drift right-to-left at 1.02 zoom
+    # Smooth pan right-to-left at 1.06 zoom
     return (
-        "1.02",
+        "1.06",
         f"(iw-iw/zoom)*(1-on/{denom})",
         "ih/2-(ih/zoom/2)",
     )
 
 
-def _render_scene_clip(image_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
-    """Render one 1080x1920 30fps H.264 clip with ultra-stable 2% micro-motion."""
-    frames = max(2, int(round(duration_sec * TARGET_FPS)))
+def build_scene_filter(frames: int, pattern_idx: int) -> str:
+    """Build FFmpeg filter cropping 1080x2120->1080x1920 (top/center) then applying Ken Burns."""
     z_expr, x_expr, y_expr = _build_ken_burns_expr(pattern_idx, frames)
-
-    # Upscale to 2x internal resolution (2160x3840) before zoompan to prevent rounding jitter
-    vf = (
-        f"scale=2160:3840:force_original_aspect_ratio=increase,"
-        f"crop=2160:3840,"
+    return (
+        f"scale={TARGET_WIDTH}:{POLLINATIONS_HEIGHT}:force_original_aspect_ratio=increase,"
+        f"crop={TARGET_WIDTH}:{TARGET_HEIGHT}:0:0,"
+        f"scale=2160:3840,"
         f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d={frames}:s={TARGET_WIDTH}x{TARGET_HEIGHT}:fps={TARGET_FPS},"
         f"setsar=1,format=yuv420p"
     )
+
+
+def _render_scene_clip(image_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
+    """Render one 1080x1920 30fps H.264 clip with FFmpeg watermark crop and smooth Ken Burns."""
+    frames = max(2, int(round(duration_sec * TARGET_FPS)))
+    vf = build_scene_filter(frames, pattern_idx)
     cmd = [
         "ffmpeg",
         "-y",
@@ -213,9 +214,9 @@ def build_video(
     ass_path: Path,
     output_mp4_path: Path,
     work_dir: Path,
-    transition_sec: float = 0.2,
+    transition_sec: float = 0.25,
 ) -> Path:
-    """Assemble scene images, audio, cinema vignette, and ASS subtitles into the final 1080x1920 MP4."""
+    """Assemble scene images, audio, cinema vignette, and Montserrat-Black ASS subtitles into 1080x1920 MP4."""
     if len(scene_images) != len(scene_base_durations):
         raise ValueError("Le nombre d'images ne correspond pas au nombre de durées.")
     if not scene_images:
@@ -224,7 +225,6 @@ def build_video(
     work_dir.mkdir(parents=True, exist_ok=True)
     output_mp4_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Add tail pad to last scene so it aligns with padded normalized audio
     padded_durations = list(scene_base_durations)
     padded_durations[-1] = round(padded_durations[-1] + TAIL_PAD_SEC, 4)
 
@@ -232,7 +232,7 @@ def build_video(
     norm_audio_path = work_dir / "narration_norm.wav"
     _normalize_audio_loudness(audio_path, norm_audio_path, pad_sec=TAIL_PAD_SEC)
 
-    # Pass 2: Render individual ultra-stable micro-motion clips
+    # Pass 2: Render cropped 1080x1920 Ken Burns clips
     eff_t = min(transition_sec, min(padded_durations) * 0.4) if len(padded_durations) > 1 else 0.0
     clip_durations, offsets = compute_xfade_plan(padded_durations, transition_sec=eff_t)
     clips_dir = work_dir / "clips"
@@ -241,14 +241,13 @@ def build_video(
     clip_paths: list[Path] = []
     for idx, (img_path, dur) in enumerate(zip(scene_images, clip_durations)):
         clip_path = clips_dir / f"clip_{idx:02d}.mp4"
-        logger.info("Rendu clip stable (micro-mouvement 2%%) %d/%d (%.2fs)...", idx + 1, len(scene_images), dur)
+        logger.info("Rendu clip Ken Burns %d/%d (%.2fs)...", idx + 1, len(scene_images), dur)
         _render_scene_clip(img_path, dur, idx, clip_path)
         clip_paths.append(clip_path)
 
-    # Pass 3: Build xfade + cinema grade + vignette + ASS burn-in filter_complex script
+    # Pass 3: xfade + cinema grade + vignette + Montserrat-Black ASS subtitles
     filter_parts: list[str] = []
     for i in range(len(clip_paths)):
-        # Normalize timebase and fps to prevent xfade timebase mismatch errors
         filter_parts.append(f"[{i}:v]settb=AVTB,fps={TARGET_FPS},format=yuv420p[v{i}]")
 
     prev_label = "v0"
@@ -263,9 +262,8 @@ def build_video(
 
     escaped_ass = escape_ffmpeg_filter_path(ass_path)
     escaped_fontsdir = escape_ffmpeg_filter_path(FONTS_DIR)
-    # Apply unifying cinema contrast & vignette BEFORE subtitles so text stays crisp and bright
     filter_parts.append(
-        f"[{prev_label}]eq=contrast=1.08:saturation=1.05:brightness=-0.02,vignette=PI/4,"
+        f"[{prev_label}]eq=contrast=1.06:saturation=1.05:brightness=-0.01,vignette=PI/4,"
         f"ass=filename='{escaped_ass}':fontsdir='{escaped_fontsdir}'[vout]"
     )
 
@@ -310,11 +308,11 @@ def build_video(
         ]
     )
 
-    logger.info("Assemblage final FFmpeg (xfade + sous-titres .ass + audio -14 LUFS)...")
+    logger.info("Assemblage final FFmpeg (crop 1080x1920 + Ken Burns + xfade + ASS Montserrat-Black + -14 LUFS)...")
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         logger.error("Erreur FFmpeg :\n%s", result.stderr[-2500:])
         raise RuntimeError(f"Échec de l'assemblage FFmpeg (code {result.returncode}).")
 
-    logger.info("Vidéo finale générée : %s", output_mp4_path)
+    logger.info("Vidéo finale Velox générée : %s", output_mp4_path)
     return output_mp4_path

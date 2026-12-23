@@ -1,4 +1,4 @@
-"""Dynamic TikTok-style ASS subtitles generated via faster-whisper word timestamps."""
+"""Dynamic Montserrat-Black ASS subtitles synchronized with Edge-TTS word timestamps."""
 
 from __future__ import annotations
 
@@ -7,52 +7,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-from src.config import (
-    TARGET_HEIGHT,
-    TARGET_WIDTH,
-    WHISPER_COMPUTE_TYPE,
-    WHISPER_DEVICE,
-    WHISPER_MODEL,
-)
+from src.config import TARGET_HEIGHT, TARGET_WIDTH
 
 logger = logging.getLogger(__name__)
 
-# IMPORTANT: ASS uses BGR hex byte order! RGB #FFD700 -> BGR &H0000D7FF, #00FFFF -> BGR &H00FFFF00
+# IMPORTANT: ASS uses BGR hex byte order! RGB #FFD700 -> BGR &H0000D7FF
 ASS_COLOR_WHITE = "&H00FFFFFF"
 ASS_COLOR_ACTIVE_YELLOW = "&H0000D7FF"
-ASS_COLOR_ACTIVE_CYAN = "&H00FFFF00"
 ASS_COLOR_BLACK = "&H00000000"
-
-_cached_whisper_model = None
 
 
 @dataclass
 class WordTiming:
-    """Single transcribed word with start and end timestamps in seconds."""
+    """Single spoken word with start and end timestamps in seconds."""
 
     text: str
     start: float
     end: float
-
-
-def _get_whisper_model():
-    """Lazily initialize and cache the faster-whisper CPU int8 model."""
-    global _cached_whisper_model
-    if _cached_whisper_model is None:
-        from faster_whisper import WhisperModel
-
-        logger.info(
-            "Chargement du modèle faster-whisper (%s, device=%s, compute_type=%s)...",
-            WHISPER_MODEL,
-            WHISPER_DEVICE,
-            WHISPER_COMPUTE_TYPE,
-        )
-        _cached_whisper_model = WhisperModel(
-            WHISPER_MODEL,
-            device=WHISPER_DEVICE,
-            compute_type=WHISPER_COMPUTE_TYPE,
-        )
-    return _cached_whisper_model
 
 
 def format_ass_timestamp(seconds: float) -> str:
@@ -75,11 +46,11 @@ def escape_ass_text(text: str) -> str:
 
 def group_words_into_chunks(
     words: Sequence[WordTiming],
-    max_words: int = 2,
-    max_chars: int = 14,
-    max_gap_sec: float = 0.30,
+    max_words: int = 3,
+    max_chars: int = 18,
+    max_gap_sec: float = 0.35,
 ) -> list[list[WordTiming]]:
-    """Group word timings into high-impact 1-2 word TikTok subtitle bursts."""
+    """Group word timings into crisp 2-3 word viral TikTok subtitle chunks."""
     chunks: list[list[WordTiming]] = []
     current: list[WordTiming] = []
     current_len = 0
@@ -111,9 +82,9 @@ def group_words_into_chunks(
 
 
 def _build_ass_content(words: Sequence[WordTiming]) -> str:
-    """Render bold centered ASS subtitles (1-2 words) alternating yellow/cyan with pop effect."""
+    """Render Montserrat-Black ASS subtitles (yellow/white highlight) in TikTok safe zone."""
     header = f"""[Script Info]
-Title: TikTok Viral AI Subtitles
+Title: Velox TikTok Subtitles
 ScriptType: v4.00+
 WrapStyle: 0
 ScaledBorderAndShadow: yes
@@ -123,7 +94,7 @@ PlayResY: {TARGET_HEIGHT}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: TikTok,Montserrat Black,92,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,8,5,5,50,50,50,1
+Style: TikTok,Montserrat Black,82,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,7,4,2,70,70,480,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -131,25 +102,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     chunks = group_words_into_chunks(words)
     events: list[str] = []
     last_end = 0.0
-    spoken_word_idx = 0
 
     for chunk in chunks:
         chunk_end = chunk[-1].end
         for idx, active_word in enumerate(chunk):
             start = max(active_word.start, last_end)
             if idx + 1 < len(chunk):
-                end = max(chunk[idx + 1].start, start + 0.08)
+                end = max(chunk[idx + 1].start, start + 0.06)
             else:
-                end = max(chunk_end, start + 0.12)
-            # Keep monotonic non-overlapping dialogue lines
+                end = max(chunk_end, start + 0.10)
             if end <= start:
-                end = start + 0.08
+                end = start + 0.06
             last_end = end
-
-            active_color = (
-                ASS_COLOR_ACTIVE_YELLOW if spoken_word_idx % 2 == 0 else ASS_COLOR_ACTIVE_CYAN
-            )
-            spoken_word_idx += 1
 
             rendered_parts: list[str] = []
             for j, w in enumerate(chunk):
@@ -158,7 +122,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     continue
                 if j == idx:
                     rendered_parts.append(
-                        f"{{\\c{active_color}&\\t(0,60,\\fscx118\\fscy118)\\t(60,130,\\fscx100\\fscy100)}}{safe}{{\\r}}"
+                        f"{{\\c{ASS_COLOR_ACTIVE_YELLOW}&\\t(0,65,\\fscx114\\fscy114)\\t(65,140,\\fscx100\\fscy100)}}{safe}{{\\r}}"
                     )
                 else:
                     rendered_parts.append(safe)
@@ -171,42 +135,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return header + "\n".join(events) + "\n"
 
 
-def generate_ass_subtitles(audio_path: Path, output_ass_path: Path) -> Path:
-    """Transcribe French audio with faster-whisper and write styled TikTok .ass subtitles."""
-    output_ass_path.parent.mkdir(parents=True, exist_ok=True)
-    model = _get_whisper_model()
-
-    logger.info("Transcription faster-whisper (word_timestamps=True) : %s", audio_path.name)
-    segments, _info = model.transcribe(
-        str(audio_path),
-        language="fr",
-        word_timestamps=True,
-        vad_filter=True,
-        beam_size=5,
-    )
-
-    words: list[WordTiming] = []
-    for segment in segments:
-        if segment.words:
-            for w in segment.words:
-                txt = (w.word or "").strip()
-                if txt:
-                    words.append(WordTiming(text=txt, start=float(w.start), end=float(w.end)))
-        else:
-            # Fallback if a segment lacks word-level timestamps
-            tokens = (segment.text or "").strip().split()
-            if not tokens:
-                continue
-            seg_dur = max(0.2, float(segment.end) - float(segment.start))
-            step = seg_dur / len(tokens)
-            for idx, tok in enumerate(tokens):
-                w_start = float(segment.start) + idx * step
-                words.append(WordTiming(text=tok, start=w_start, end=w_start + step))
-
+def generate_ass_subtitles(words: Sequence[WordTiming], output_ass_path: Path) -> Path:
+    """Write styled TikTok .ass subtitles directly from synchronized Edge-TTS word timings."""
     if not words:
-        raise RuntimeError("faster-whisper n'a détecté aucun mot dans la piste audio.")
-
+        raise ValueError("Aucun timestamp de mot fourni pour générer les sous-titres .ass.")
+    output_ass_path.parent.mkdir(parents=True, exist_ok=True)
     ass_content = _build_ass_content(words)
     output_ass_path.write_text(ass_content, encoding="utf-8")
-    logger.info("Sous-titres .ass générés : %s (%d mots)", output_ass_path.name, len(words))
+    logger.info("Sous-titres .ass générés : %s (%d mots synchronisés)", output_ass_path.name, len(words))
     return output_ass_path

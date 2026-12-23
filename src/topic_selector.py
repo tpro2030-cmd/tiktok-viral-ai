@@ -1,4 +1,4 @@
-"""Topic selection, Wikipedia verification, YouTube Shorts discovery, and deduplication."""
+"""Global viral topic sourcing (YouTube Data API v3 + Gemini 3.5 Flash-lite) with deduplication."""
 
 from __future__ import annotations
 
@@ -12,11 +12,25 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-import requests
-
-from src.config import GEMINI_API_KEY, GEMINI_MODEL, HISTORY_FILE, HTTP_HEADERS, YOUTUBE_API_KEY
+from src.config import (
+    CHANNEL_NAME,
+    GEMINI_API_KEY,
+    GEMINI_MODEL,
+    HISTORY_FILE,
+    HTTP_HEADERS,
+    YOUTUBE_API_KEY,
+)
+from src.http_retry import request_with_retry, retry_with_backoff
 
 logger = logging.getLogger(__name__)
+
+VIRAL_SEARCH_QUERIES: tuple[tuple[str, str], ...] = (
+    ("Faits insolites", "mind blowing facts #shorts"),
+    ("Tech", "crazy new technology breakthrough #shorts"),
+    ("Mystères", "unexplained real mystery #shorts"),
+    ("Records", "insane world record #shorts"),
+    ("Actualités virales", "viral science news discovery #shorts"),
+)
 
 FRENCH_STOPWORDS = {
     "alors",
@@ -33,7 +47,7 @@ FRENCH_STOPWORDS = {
     "etait",
     "faire",
     "histoire",
-    "lhistoire",
+    "incroyable",
     "mais",
     "meme",
     "mystere",
@@ -56,16 +70,17 @@ FRENCH_STOPWORDS = {
 
 @dataclass
 class Topic:
-    """Verified historical topic ready for scriptwriting."""
+    """Validated viral topic ready for Velox scriptwriting."""
 
     slug: str
     title: str
+    category: str
     angle: str
-    wikipedia_title: str
-    wikipedia_url: str
-    wikipedia_summary: str
-    wikipedia_image_url: str = ""
-    source: str = "gemini_wikipedia"
+    context_facts: str
+    source_url: str
+    youtube_video_id: str = ""
+    fallback_image_url: str = ""
+    source: str = "youtube_viral"
 
 
 def _strip_accents(text: str) -> str:
@@ -74,10 +89,10 @@ def _strip_accents(text: str) -> str:
 
 
 def slugify(text: str) -> str:
-    """Convert any French title into a stable URL/filename-safe slug."""
+    """Convert any French title into a stable filename-safe slug."""
     cleaned = _strip_accents(text).lower()
     cleaned = re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
-    return cleaned[:80] or "sujet-historique"
+    return cleaned[:70] or "sujet-viral"
 
 
 def _normalize_tokens(text: str) -> set[str]:
@@ -95,7 +110,7 @@ def load_history(history_path: Path = HISTORY_FILE) -> list[dict[str, Any]]:
         if isinstance(raw, list):
             return raw
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Impossible de lire %s (%s). Utilisation d'un historique vide.", history_path, exc)
+        logger.warning("Impossible de lire %s (%s). Historique vide utilisé.", history_path, exc)
     return []
 
 
@@ -108,38 +123,24 @@ def save_history(history: list[dict[str, Any]], history_path: Path = HISTORY_FIL
     )
 
 
-def record_topic(
-    topic: Topic,
-    history: list[dict[str, Any]] | None = None,
-    history_path: Path = HISTORY_FILE,
-) -> list[dict[str, Any]]:
-    """Append a completed topic to history.json and return the updated list."""
-    entries = load_history(history_path) if history is None else history
-    if is_duplicate(topic.title, topic.slug, entries):
-        return entries
-    entries.append(
-        {
-            "slug": topic.slug,
-            "title": topic.title,
-            "wikipedia_title": topic.wikipedia_title,
-            "wikipedia_url": topic.wikipedia_url,
-            "source": topic.source,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-    )
-    save_history(entries, history_path)
-    return entries
-
-
-def is_duplicate(title: str, slug: str, history: list[dict[str, Any]]) -> bool:
-    """Return True if a candidate matches an already-processed topic."""
+def is_duplicate(
+    title: str,
+    slug: str,
+    history: list[dict[str, Any]],
+    youtube_video_id: str = "",
+) -> bool:
+    """Return True if a candidate matches an already-processed topic (legacy & Velox schema)."""
     candidate_slug = slugify(slug or title)
     candidate_norm = _strip_accents(title).lower().strip()
     candidate_tokens = _normalize_tokens(title)
+    vid = youtube_video_id.strip()
 
     for entry in history:
         if not isinstance(entry, dict):
             continue
+        if vid and str(entry.get("youtube_video_id", "")).strip() == vid:
+            return True
+
         existing_slug = slugify(str(entry.get("slug", "") or entry.get("title", "")))
         existing_title = str(entry.get("title", ""))
         existing_wiki = str(entry.get("wikipedia_title", ""))
@@ -161,6 +162,32 @@ def is_duplicate(title: str, slug: str, history: list[dict[str, Any]]) -> bool:
     return False
 
 
+def record_topic(
+    topic: Topic,
+    history: list[dict[str, Any]] | None = None,
+    history_path: Path = HISTORY_FILE,
+) -> list[dict[str, Any]]:
+    """Append a completed topic to history.json and return the updated list."""
+    entries = load_history(history_path) if history is None else history
+    if is_duplicate(topic.title, topic.slug, entries, youtube_video_id=topic.youtube_video_id):
+        return entries
+
+    entry: dict[str, Any] = {
+        "slug": topic.slug,
+        "title": topic.title,
+        "category": topic.category,
+        "source_url": topic.source_url,
+        "source": topic.source,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if topic.youtube_video_id:
+        entry["youtube_video_id"] = topic.youtube_video_id
+
+    entries.append(entry)
+    save_history(entries, history_path)
+    return entries
+
+
 def _strip_json_fences(raw_text: str) -> str:
     text = raw_text.strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -177,28 +204,31 @@ def _create_gemini_client():
 
 
 def fetch_wikipedia_summary(query: str) -> dict[str, str] | None:
-    """Verify a historical topic against fr.wikipedia.org and return summary metadata."""
+    """Optionally enrich a topic with verified French Wikipedia context."""
     cleaned_query = query.strip()
     if not cleaned_query:
         return None
 
     try:
-        search_resp = requests.get(
+        search_resp = request_with_retry(
+            "GET",
             "https://fr.wikipedia.org/w/api.php",
             params={
                 "action": "query",
                 "list": "search",
                 "srsearch": cleaned_query,
-                "srlimit": 3,
+                "srlimit": 2,
                 "format": "json",
             },
             headers=HTTP_HEADERS,
             timeout=20,
+            max_attempts=3,
+            label="Wikipedia Search",
         )
         search_resp.raise_for_status()
         results = search_resp.json().get("query", {}).get("search", [])
     except Exception as exc:
-        logger.warning("Échec de la recherche Wikipedia pour '%s': %s", cleaned_query, exc)
+        logger.debug("Recherche Wikipedia échouée pour '%s': %s", cleaned_query, exc)
         return None
 
     for item in results:
@@ -207,22 +237,24 @@ def fetch_wikipedia_summary(query: str) -> dict[str, str] | None:
             continue
         encoded_title = quote(page_title.replace(" ", "_"), safe="")
         try:
-            summary_resp = requests.get(
+            summary_resp = request_with_retry(
+                "GET",
                 f"https://fr.wikipedia.org/api/rest_v1/page/summary/{encoded_title}",
                 headers=HTTP_HEADERS,
                 timeout=20,
+                max_attempts=2,
+                label="Wikipedia Summary",
             )
             if summary_resp.status_code != 200:
                 continue
             data = summary_resp.json()
-        except Exception as exc:
-            logger.debug("Erreur summary Wikipedia pour '%s': %s", page_title, exc)
+        except Exception:
             continue
 
         if data.get("type") == "disambiguation":
             continue
         extract = str(data.get("extract", "")).strip()
-        if len(extract) < 120:
+        if len(extract) < 100:
             continue
 
         canonical_url = (
@@ -239,48 +271,21 @@ def fetch_wikipedia_summary(query: str) -> dict[str, str] | None:
             "summary": extract,
             "image_url": str(image_url).strip(),
         }
-
     return None
 
 
-def fetch_on_this_day_events(max_events: int = 12) -> list[str]:
-    """Fetch 'On this day' historical events from French Wikipedia for daily variety."""
-    now = datetime.now(timezone.utc)
-    url = f"https://fr.wikipedia.org/api/rest_v1/feed/onthisday/events/{now.month:02d}/{now.day:02d}"
-    try:
-        resp = requests.get(url, headers=HTTP_HEADERS, timeout=20)
-        resp.raise_for_status()
-        events = resp.json().get("events", [])
-    except Exception as exc:
-        logger.debug("Impossible de récupérer 'On this day': %s", exc)
-        return []
-
-    formatted: list[str] = []
-    for ev in events[:max_events]:
-        year = ev.get("year")
-        text = str(ev.get("text", "")).strip()
-        if year and text:
-            formatted.append(f"{year} : {text}")
-    return formatted
-
-
-def _fetch_youtube_history_shorts(max_per_query: int = 6) -> list[dict[str, str]]:
-    """Scan recent viral US history Shorts via YouTube Data API v3."""
+def _fetch_youtube_viral_candidates(max_per_query: int = 5, days_back: int = 14) -> list[dict[str, Any]]:
+    """Fetch and rank recent global viral Shorts across Velox pillars using YouTube Data API v3."""
     if not YOUTUBE_API_KEY:
         return []
 
-    published_after = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    queries = [
-        "hidden history facts #shorts",
-        "forgotten historical mysteries #shorts",
-        "untold history #shorts",
-    ]
-    seen_ids: set[str] = set()
-    shorts: list[dict[str, str]] = []
+    published_after = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    raw_by_id: dict[str, dict[str, Any]] = {}
 
-    for query in queries:
+    for category, query in VIRAL_SEARCH_QUERIES:
         try:
-            resp = requests.get(
+            resp = request_with_retry(
+                "GET",
                 "https://www.googleapis.com/youtube/v3/search",
                 params={
                     "key": YOUTUBE_API_KEY,
@@ -289,43 +294,78 @@ def _fetch_youtube_history_shorts(max_per_query: int = 6) -> list[dict[str, str]
                     "type": "video",
                     "videoDuration": "short",
                     "order": "viewCount",
-                    "relevanceLanguage": "en",
                     "publishedAfter": published_after,
                     "maxResults": max_per_query,
                 },
                 timeout=20,
+                max_attempts=3,
+                label=f"YouTube Search ({category})",
             )
-            resp.raise_for_status()
+            if resp.status_code != 200:
+                logger.warning("YouTube Search (%s) HTTP %d : %s", category, resp.status_code, resp.text[:220])
+                continue
             items = resp.json().get("items", [])
         except Exception as exc:
-            logger.warning("Erreur YouTube API pour '%s': %s", query, exc)
+            logger.warning("Erreur YouTube Search (%s) : %s", category, exc)
             continue
 
         for item in items:
-            vid = item.get("id", {}).get("videoId", "")
+            vid = str(item.get("id", {}).get("videoId", "")).strip()
             snippet = item.get("snippet", {})
-            if not vid or vid in seen_ids:
+            if not vid or vid in raw_by_id:
                 continue
-            seen_ids.add(vid)
-            shorts.append(
-                {
-                    "title": str(snippet.get("title", "")).strip(),
-                    "description": str(snippet.get("description", "")).strip()[:220],
-                    "channel": str(snippet.get("channelTitle", "")).strip(),
-                }
-            )
+            raw_by_id[vid] = {
+                "video_id": vid,
+                "category": category,
+                "title": str(snippet.get("title", "")).strip(),
+                "description": str(snippet.get("description", "")).strip()[:260],
+                "channel": str(snippet.get("channelTitle", "")).strip(),
+                "published_at": str(snippet.get("publishedAt", "")).strip(),
+                "views": 0,
+                "url": f"https://www.youtube.com/watch?v={vid}",
+            }
 
-    logger.info("YouTube Shorts scannés : %d résultats uniques.", len(shorts))
-    return shorts
+    if not raw_by_id:
+        return []
+
+    # Enrich with real view counts in a single batched videos.list request
+    ids = list(raw_by_id.keys())[:50]
+    try:
+        stats_resp = request_with_retry(
+            "GET",
+            "https://www.googleapis.com/youtube/v3/videos",
+            params={
+                "key": YOUTUBE_API_KEY,
+                "part": "statistics",
+                "id": ",".join(ids),
+            },
+            timeout=20,
+            max_attempts=3,
+            label="YouTube Videos Stats",
+        )
+        if stats_resp.status_code == 200:
+            for item in stats_resp.json().get("items", []):
+                vid = str(item.get("id", "")).strip()
+                if vid in raw_by_id:
+                    views_str = item.get("statistics", {}).get("viewCount", "0")
+                    try:
+                        raw_by_id[vid]["views"] = int(views_str)
+                    except (TypeError, ValueError):
+                        raw_by_id[vid]["views"] = 0
+    except Exception as exc:
+        logger.debug("Enrichissement statistiques YouTube ignoré : %s", exc)
+
+    ranked = sorted(raw_by_id.values(), key=lambda v: v["views"], reverse=True)
+    logger.info("YouTube viral sourcing : %d vidéos récentes analysées (top=%s vues).", len(ranked), f"{ranked[0]['views']:,}")
+    return ranked
 
 
-def _ask_gemini_for_candidates(
+def _ask_gemini_for_topics(
     history: list[dict[str, Any]],
-    youtube_shorts: list[dict[str, str]] | None = None,
-    on_this_day: list[str] | None = None,
+    youtube_trends: list[dict[str, Any]] | None = None,
     extra_excluded: list[str] | None = None,
 ) -> list[dict[str, str]]:
-    """Ask Gemini (gemini-3.5-flash-lite) for 8 unusual, verified historical mystery candidates."""
+    """Select the strongest viral, high-retention topics in French via Gemini with retry."""
     from google.genai import types
 
     client = _create_gemini_client()
@@ -334,53 +374,58 @@ def _ask_gemini_for_candidates(
         excluded_titles.extend(extra_excluded)
     excluded_block = "\n".join(f"- {t}" for t in excluded_titles[-80:]) or "- (aucun)"
 
-    context_parts: list[str] = []
-    if youtube_shorts:
-        yt_lines = "\n".join(
-            f"- {s['title']} | {s['description']}" for s in youtube_shorts[:15]
+    if youtube_trends:
+        trend_lines = "\n".join(
+            f"- [ID={v['video_id']}] ({v['category']}, {v['views']:,} vues) {v['title']} — {v['description']}"
+            for v in youtube_trends[:20]
         )
-        context_parts.append(
-            "Inspirations de Shorts US récents (niche Histoire — identifie les vrais faits historiques derrière ces titres) :\n"
-            + yt_lines
+        source_block = (
+            "TENDANCES VIRALES MONDIALES DÉTECTÉES SUR YOUTUBE (derniers 14 jours) :\n"
+            + trend_lines
+            + "\n\nSélectionne les 6 tendances les plus captivantes et vérifiables (remplis `youtube_video_id` avec l'ID exact correspondant)."
         )
-    if on_this_day:
-        otd_lines = "\n".join(f"- {line}" for line in on_this_day[:10])
-        context_parts.append(
-            "Événements du jour sur Wikipedia (source d'inspiration facultative) :\n" + otd_lines
+    else:
+        source_block = (
+            "Aucune tendance YouTube disponible : propose 6 sujets viraux mondiaux RÉELS et récents "
+            "(faits insolites, tech bluffante, mystères inexpliqués, records fous, découvertes scientifiques virales). "
+            "Laisse `youtube_video_id` vide."
         )
-    context_block = "\n\n".join(context_parts)
 
-    prompt = f"""Tu es un chercheur historique et scénariste viral TikTok français spécialisé dans la niche « Histoire cachée & mystères vérifiés ».
+    prompt = f"""Tu es le directeur éditorial de la chaîne TikTok faceless « {CHANNEL_NAME} ».
+Ta ligne éditoriale : des faits viraux mondiaux à très forte rétention (faits insolites, tech, mystères, records, actualités virales).
 
-Propose exactement 8 sujets historiques RÉELS, vérifiés, insolites, troublants ou méconnus du grand public français.
-Évite les clichés ultra-connus (Titanic, Pyramides, Jules César, Napoléon à Waterloo, Pompéi, Jack l'Éventreur, Atlantide).
-Privilégie des histoires captivantes avec un vrai rebondissement, un mystère documenté, une opération secrète déclassifiée, une disparition réelle ou une découverte archéologique/scientifique vérifiable sur fr.wikipedia.org.
+{source_block}
 
-Sujets DÉJÀ TRAITÉS (interdiction absolue de les répéter ou d'en proposer une variante proche) :
+SUJETS DÉJÀ TRAITÉS (INTERDICTION ABSOLUE de les répéter ou d'en proposer une variante proche) :
 {excluded_block}
-
-{context_block}
 
 Réponds UNIQUEMENT en JSON valide respectant exactement cette structure :
 {{
   "candidates": [
     {{
-      "title": "Titre accrocheur en français (5 à 10 mots)",
-      "wikipedia_query": "Titre exact probable de l'article sur fr.wikipedia.org",
-      "angle": "En 1 à 2 phrases, l'angle dramatique et mystérieux pour TikTok"
+      "title": "Titre viral accrocheur en français (5 à 10 mots)",
+      "category": "Faits insolites | Tech | Mystères | Records | Actualités virales",
+      "angle": "L'angle choc et émotionnel en 1 à 2 phrases pour captiver en 2 secondes",
+      "facts_summary": "3 à 5 phrases factuelles précises en français pour ancrer le script sans rien inventer",
+      "search_query": "2 à 4 mots-clés pour enrichissement Wikipedia optionnel",
+      "youtube_video_id": "ID exact de la vidéo YouTube source ou chaîne vide"
     }}
   ]
 }}"""
 
-    response = client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.9,
-        ),
-    )
-    payload = json.loads(_strip_json_fences(response.text or "{}"))
+    def _call() -> str:
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.85,
+            ),
+        )
+        return response.text or "{}"
+
+    raw_text = retry_with_backoff(_call, max_attempts=4, base_delay=2.0, label=f"Gemini Topics ({GEMINI_MODEL})")
+    payload = json.loads(_strip_json_fences(raw_text))
     candidates = payload.get("candidates", [])
     if not isinstance(candidates, list):
         return []
@@ -391,13 +436,13 @@ def _build_topics_from_candidates(
     candidates: list[dict[str, str]],
     history: list[dict[str, Any]],
     selected: list[Topic],
+    youtube_lookup: dict[str, dict[str, Any]],
     source_label: str,
     target_count: int,
 ) -> list[str]:
-    """Verify candidate list on Wikipedia and deduplicate against history & current batch."""
     seen_titles: list[str] = []
     temp_history = list(history) + [
-        {"slug": t.slug, "title": t.title, "wikipedia_title": t.wikipedia_title}
+        {"slug": t.slug, "title": t.title, "youtube_video_id": t.youtube_video_id}
         for t in selected
     ]
 
@@ -405,94 +450,110 @@ def _build_topics_from_candidates(
         if len(selected) >= target_count:
             break
         title = str(cand.get("title", "")).strip()
-        wiki_query = str(cand.get("wikipedia_query", "") or title).strip()
+        category = str(cand.get("category", "Faits insolites")).strip() or "Faits insolites"
         angle = str(cand.get("angle", "")).strip()
-        if not title or not wiki_query:
+        facts = str(cand.get("facts_summary", "")).strip()
+        search_query = str(cand.get("search_query", "") or title).strip()
+        yt_id = str(cand.get("youtube_video_id", "")).strip()
+        if not title:
             continue
 
         seen_titles.append(title)
         slug = slugify(title)
-        if is_duplicate(title, slug, temp_history):
-            logger.info("Sujet ignoré (doublon historique) : %s", title)
+        if is_duplicate(title, slug, temp_history, youtube_video_id=yt_id):
+            logger.info("Sujet ignoré (déjà traité) : %s", title)
             continue
 
-        wiki_data = fetch_wikipedia_summary(wiki_query)
-        if not wiki_data and wiki_query != title:
-            wiki_data = fetch_wikipedia_summary(title)
-        if not wiki_data:
-            logger.info("Sujet ignoré (non vérifié sur fr.wikipedia.org) : %s", wiki_query)
-            continue
+        source_url = ""
+        fallback_image_url = ""
+        if yt_id and yt_id in youtube_lookup:
+            source_url = youtube_lookup[yt_id]["url"]
 
-        wiki_title = wiki_data["title"]
-        if is_duplicate(wiki_title, slugify(wiki_title), temp_history):
-            logger.info("Sujet ignoré (doublon Wikipedia) : %s", wiki_title)
+        # Optional French Wikipedia enrichment for extra verified detail & fallback image
+        wiki_data = fetch_wikipedia_summary(search_query)
+        if wiki_data:
+            if not source_url:
+                source_url = wiki_data["url"]
+            fallback_image_url = wiki_data.get("image_url", "")
+            if len(facts) < 180:
+                facts = f"{facts} {wiki_data['summary']}".strip()
+        elif not source_url:
+            source_url = f"https://www.youtube.com/results?search_query={quote(title)}"
+
+        if len(facts) < 60:
+            logger.info("Sujet ignoré (contexte factuel insuffisant) : %s", title)
             continue
 
         topic = Topic(
             slug=slug,
             title=title,
-            angle=angle or f"L'histoire méconnue et vérifiée derrière {wiki_title}.",
-            wikipedia_title=wiki_title,
-            wikipedia_url=wiki_data["url"],
-            wikipedia_summary=wiki_data["summary"],
-            wikipedia_image_url=wiki_data.get("image_url", ""),
+            category=category,
+            angle=angle or f"Un fait viral fascinant sur {title}.",
+            context_facts=facts,
+            source_url=source_url,
+            youtube_video_id=yt_id if yt_id in youtube_lookup else "",
+            fallback_image_url=fallback_image_url,
             source=source_label,
         )
         selected.append(topic)
         temp_history.append(
-            {"slug": topic.slug, "title": topic.title, "wikipedia_title": topic.wikipedia_title}
+            {"slug": topic.slug, "title": topic.title, "youtube_video_id": topic.youtube_video_id}
         )
-        logger.info("Sujet validé [%s] : %s (%s)", source_label, topic.title, topic.wikipedia_url)
+        logger.info("Sujet Velox validé [%s | %s] : %s", source_label, topic.category, topic.title)
 
     return seen_titles
 
 
-def select_topics(count: int = 2, history_path: Path = HISTORY_FILE) -> list[Topic]:
-    """Select `count` unique, Wikipedia-verified historical topics."""
+def select_topics(count: int = 1, history_path: Path = HISTORY_FILE) -> list[Topic]:
+    """Select `count` unique, high-retention viral topics for Velox."""
     history = load_history(history_path)
     selected: list[Topic] = []
     extra_excluded: list[str] = []
 
-    # Step 1: Optional YouTube Shorts US scan if YOUTUBE_API_KEY is configured
+    # 1. Primary sourcing: global viral Shorts via YouTube Data API v3
+    yt_trends: list[dict[str, Any]] = []
     if YOUTUBE_API_KEY:
-        logger.info("YOUTUBE_API_KEY détecté : analyse des Shorts US récents (niche Histoire)...")
-        shorts = _fetch_youtube_history_shorts()
-        if shorts:
+        logger.info("Sourcing viral mondial YouTube Data API v3 activé...")
+        yt_trends = _fetch_youtube_viral_candidates()
+        yt_lookup = {v["video_id"]: v for v in yt_trends}
+        fresh_yt = [
+            v for v in yt_trends
+            if not is_duplicate(v["title"], slugify(v["title"]), history, youtube_video_id=v["video_id"])
+        ]
+        if fresh_yt:
             try:
-                yt_candidates = _ask_gemini_for_candidates(
+                candidates = _ask_gemini_for_topics(
                     history=history,
-                    youtube_shorts=shorts,
+                    youtube_trends=fresh_yt,
                     extra_excluded=extra_excluded,
                 )
                 extra_excluded.extend(
                     _build_topics_from_candidates(
-                        yt_candidates, history, selected, "youtube_shorts_wikipedia", count
+                        candidates, history, selected, yt_lookup, "youtube_viral", count
                     )
                 )
             except Exception as exc:
-                logger.warning("Échec de la sélection via YouTube Shorts (%s). Bascule vers Gemini + Wikipedia.", exc)
+                logger.warning("Échec de la sélection sur tendances YouTube (%s). Bascule vers Gemini fallback.", exc)
     else:
-        logger.info("YOUTUBE_API_KEY absent : mode gemini-3.5-flash-lite + Wikipedia FR.")
+        logger.info("YOUTUBE_API_KEY absent : sourcing viral via %s + enrichissement Wikipedia.", GEMINI_MODEL)
 
-    # Step 2: Gemini + Wikipedia FR mode (up to 2 rounds)
-    on_this_day = fetch_on_this_day_events()
+    # 2. Fallback sourcing via Gemini (+ Wikipedia enrichment)
     for attempt in range(1, 3):
         if len(selected) >= count:
             break
-        logger.info("Recherche Gemini + Wikipedia (round %d/2, %d/%d sujets validés)...", attempt, len(selected), count)
-        candidates = _ask_gemini_for_candidates(
+        logger.info("Sélection fallback Gemini (%d/%d, %d/%d sujets validés)...", attempt, 2, len(selected), count)
+        candidates = _ask_gemini_for_topics(
             history=history,
-            on_this_day=on_this_day if attempt == 1 else None,
+            youtube_trends=None,
             extra_excluded=extra_excluded,
         )
         extra_excluded.extend(
             _build_topics_from_candidates(
-                candidates, history, selected, "gemini_wikipedia", count
+                candidates, history, selected, {}, "gemini_viral", count
             )
         )
 
     if len(selected) < count:
-        raise RuntimeError(
-            f"Seulement {len(selected)}/{count} sujets uniques vérifiés sur Wikipedia ont été trouvés."
-        )
+        raise RuntimeError(f"Seulement {len(selected)}/{count} sujets viraux uniques ont été sélectionnés.")
+
     return selected[:count]

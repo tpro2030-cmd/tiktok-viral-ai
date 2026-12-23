@@ -1,4 +1,4 @@
-"""French TikTok script generation powered by Gemini (gemini-3.5-flash-lite)."""
+"""Emotional 45-55s French TikTok script generation for Velox (gemini-3.5-flash-lite)."""
 
 from __future__ import annotations
 
@@ -7,14 +7,16 @@ import logging
 import re
 from dataclasses import dataclass
 
-from src.config import GEMINI_API_KEY, GEMINI_MODEL
+from src.config import CHANNEL_NAME, GEMINI_API_KEY, GEMINI_MODEL
+from src.http_retry import retry_with_backoff
 from src.topic_selector import Topic
 
 logger = logging.getLogger(__name__)
 
 PHOTOREALISTIC_STYLE = (
-    "ultra-realistic cinematic documentary photography, shot on 35mm lens, "
-    "dramatic lighting, moody shadows, hyper-detailed, 8k, no text, no watermark"
+    "ultra-realistic cinematic photography, shot on 35mm lens, "
+    "dramatic lighting, moody shadows, hyper-detailed, 8k, "
+    "vertical 9:16 composition, no text, no watermark"
 )
 _FORBIDDEN_STYLE_RE = re.compile(
     r"\b(?:cartoon|anime|illustration|illustrated|oil painting|painting|drawing|sketch|watercolor|3d render|comic)\b",
@@ -34,7 +36,7 @@ class Scene:
 
 @dataclass
 class VideoScript:
-    """Complete structured script ready for TTS, image generation, and publishing."""
+    """Complete structured script ready for Edge-TTS, visuals, subtitles, and TikTok publishing."""
 
     topic: Topic
     cover_title: str
@@ -53,7 +55,7 @@ def _strip_json_fences(raw_text: str) -> str:
 
 
 def _clean_narration(text: str) -> str:
-    """Remove stage directions, emojis, markdown markers, and extra whitespace."""
+    """Remove stage directions and markdown markers while keeping expressive punctuation."""
     cleaned = re.sub(r"\[[^\]]*\]", "", text)
     cleaned = re.sub(r"\([^)]*(?:musique|sfx|bruit|voix|pause|zoom)[^)]*\)", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"[*_`#]+", "", cleaned)
@@ -78,7 +80,7 @@ def _normalize_hashtags(tags: list[str]) -> list[str]:
         if key not in seen:
             seen.add(key)
             result.append(tag)
-    for default_tag in ("#histoire", "#mystere", "#histoirecachee", "#culturegenerale", "#pourtoi"):
+    for default_tag in ("#velox", "#insolite", "#viral", "#tech", "#mystere", "#pourtoi"):
         if len(result) >= 6:
             break
         if default_tag not in seen:
@@ -92,16 +94,14 @@ def _ensure_prompt_style(prompt: str) -> str:
     cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.")
     if not cleaned:
-        return f"vertical 9:16 composition, {PHOTOREALISTIC_STYLE}"
+        return PHOTOREALISTIC_STYLE
 
     lower = cleaned.lower()
     additions: list[str] = []
-    if "9:16" not in lower and "vertical" not in lower:
-        additions.append("vertical 9:16 composition")
-    if "ultra-realistic cinematic documentary photography" not in lower:
+    if "ultra-realistic cinematic photography" not in lower:
         additions.append(PHOTOREALISTIC_STYLE)
     else:
-        for req in ("shot on 35mm lens", "dramatic lighting", "moody shadows", "hyper-detailed", "8k", "no text", "no watermark"):
+        for req in ("shot on 35mm lens", "dramatic lighting", "moody shadows", "hyper-detailed", "8k", "9:16", "no text", "no watermark"):
             if req not in lower:
                 additions.append(req)
     if additions:
@@ -111,11 +111,11 @@ def _ensure_prompt_style(prompt: str) -> str:
 
 def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
     raw_scenes = payload.get("scenes", [])
-    if not isinstance(raw_scenes, list) or len(raw_scenes) < 14:
+    if not isinstance(raw_scenes, list) or len(raw_scenes) < 10:
         raise ValueError(f"Nombre de scènes insuffisant dans la réponse Gemini ({len(raw_scenes)}).")
 
     scenes: list[Scene] = []
-    for idx, item in enumerate(raw_scenes[:22], start=1):
+    for idx, item in enumerate(raw_scenes[:15], start=1):
         if not isinstance(item, dict):
             continue
         narration = _clean_narration(str(item.get("narration", "")))
@@ -123,9 +123,9 @@ def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
         visual_prompt = (
             _ensure_prompt_style(raw_prompt)
             if raw_prompt
-            else f"Historical documentary scene illustrating {topic.wikipedia_title}, vertical 9:16 composition, {PHOTOREALISTIC_STYLE}"
+            else f"Dramatic real-world scene illustrating {topic.title}, {PHOTOREALISTIC_STYLE}"
         )
-        wiki_query = str(item.get("wikimedia_query", "") or topic.wikipedia_title).strip()
+        wiki_query = str(item.get("wikimedia_query", "") or topic.title).strip()
         if not narration:
             continue
         scenes.append(
@@ -137,14 +137,14 @@ def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
             )
         )
 
-    if len(scenes) < 18:
-        logger.warning("Le script contient %d scènes (cible 18 à 22).", len(scenes))
+    if len(scenes) < 12:
+        logger.warning("Le script contient %d scènes (cible 12 à 15).", len(scenes))
 
     full_narration = " ".join(scene.narration for scene in scenes)
     cover_title = str(payload.get("cover_title", topic.title)).strip()
-    cover_subtitle = str(payload.get("cover_subtitle", "UN FAIT HISTORIQUE VÉRIFIÉ")).strip()
+    cover_subtitle = str(payload.get("cover_subtitle", "C'EST COMPLETEMENT FOU")).strip()
     tiktok_description = str(
-        payload.get("tiktok_description", f"{topic.title}. Qu'en penses-tu ?")
+        payload.get("tiktok_description", f"{topic.title}. Tu en penses quoi ?")
     ).strip()
     hashtags = _normalize_hashtags(payload.get("hashtags", []) if isinstance(payload.get("hashtags"), list) else [])
 
@@ -167,48 +167,53 @@ def _call_gemini_script(prompt: str, temperature: float = 0.8) -> dict:
         raise ValueError("La variable d'environnement GEMINI_API_KEY est manquante.")
 
     client = genai.Client(api_key=GEMINI_API_KEY)
-    response = client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=temperature,
-        ),
-    )
-    return json.loads(_strip_json_fences(response.text or "{}"))
+
+    def _call() -> str:
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=temperature,
+            ),
+        )
+        return response.text or "{}"
+
+    raw_text = retry_with_backoff(_call, max_attempts=4, base_delay=2.0, label=f"Gemini Script ({GEMINI_MODEL})")
+    return json.loads(_strip_json_fences(raw_text))
 
 
-def _build_base_prompt(topic: Topic, target_words: str = "195 à 230", expand_note: str = "") -> str:
-    return f"""Tu es un conteur hors pair sur TikTok (niche « Histoire cachée & mystères vérifiés »).
-Imagine que tu es assis face à un ami et que tu lui racontes une histoire vraie absolument dingue qui t'a retourné le cerveau.
-Tout doit rester 100 % fidèle aux faits historiques ci-dessous (ne rien inventer).
+def _build_base_prompt(topic: Topic, target_words: str = "115 à 145", expand_note: str = "") -> str:
+    return f"""Tu es le scénariste viral de la chaîne TikTok faceless « {CHANNEL_NAME} ».
+Raconte ce fait viral en français naturel, percutant et émotionnel, comme si tu confiais une info hallucinante à un ami.
+Reste 100 % fidèle aux faits ci-dessous (ne rien inventer).
 
+CATÉGORIE : {topic.category}
 SUJET : {topic.title}
 ANGLE : {topic.angle}
-SOURCE WIKIPEDIA VÉRIFIÉE ({topic.wikipedia_title}) :
-{topic.wikipedia_summary}
+FAITS SOURCE :
+{topic.context_facts}
 
 {expand_note}
 
-RÈGLES DE NARRATION — STYLE HUMAIN & ÉMOTIONNEL (PRIORITÉ ABSOLUE) :
-- **INTERDICTION TOTALE** du ton encyclopédique, scolaire, froid, documentaire neutre ou robotique (ne jamais écrire comme Wikipédia !).
-- Parle de manière **orale, vivante, spontanée et humaine** : utilise des tournures directes (« Tu imagines la scène ? », « Et là... personne n'y a cru ! », « Sauf que attends... le pire reste à venir. »).
-- **Accroche choc dès la 1re seconde (Scène 1)** : balance immédiatement le détail le plus fou ou le plus dérangeant pour stopper le scroll. INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
-- Utilise des **phrases courtes et rythmées**, des **questions rhétoriques**, des **pauses naturelles avec des points de suspension (`...`)** et une **ponctuation expressive (`!`, `?`)** pour déclencher de vraies intonations émotionnelles dans la voix off.
+RÈGLES DE NARRATION (PRIORITÉ ABSOLUE) :
+- **ZÉRO ton encyclopédique, scolaire ou robotique.** Parle de façon orale, vive, directe et naturelle.
+- **Hook ultra-accrocheur dans les 2 premières secondes (Scène 1)** : balance le détail le plus fou tout de suite ! INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
+- Rythme rapide, phrases courtes, questions rhétoriques, pauses expressives avec `...`, ponctuation vivante (`!`, `?`).
+- **Appel à l'action subtil à la fin (dernière scène)** : invite naturellement à commenter ou suivre {CHANNEL_NAME} sans faire forcé.
 
 EXIGENCES TECHNIQUES STRICTES :
-1. Durée parlée cible (débit naturel +4%) : 68 à 82 secondes → total STRICT de **{target_words} mots** répartis sur les scènes.
-2. Découpage dynamique en **18 à 22 scènes** courtes et précises (idéalement 20 plans, soit environ 1 nouveau visuel toutes les 3 à 3,5 secondes).
+1. Durée parlée cible (débit +5%) : **45 à 55 secondes** → total STRICT de **{target_words} mots**.
+2. Découpage en **12 à 15 scènes** dynamiques (environ 3 à 4 secondes par visuel).
 3. Pour chaque scène :
-   - `narration` : texte EXACT lu par la voix off en français (environ 9 à 12 mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji. Garde les `...`, `!` et `?` pour l'émotion vocale.
-   - `visual_prompt` : prompt descriptif en ANGLAIS pour génération d'image IA Flux, format vertical 9:16. **EXIGE ABSOLUMENT** un rendu photo-réaliste documentaire en incluant exactement : `{PHOTOREALISTIC_STYLE}`. **INTERDICTION TOTALE** du style dessin, cartoon, anime, illustration ou peinture plate.
-   - `wikimedia_query` : 2 à 4 mots-clés historiques factuels (ex: lieu, personnage, époque) pour recherche photo fallback sur Wikimedia Commons.
-4. Conclusion mémorable dans la dernière scène qui laisse un frisson ou pose une vraie question aux commentaires.
-5. Métadonnées TikTok :
-   - `cover_title` : 3 à 6 mots chocs en français (ex: `LE SECRET DE 1912`).
-   - `cover_subtitle` : 4 à 8 mots en français qui créent de la curiosité.
-   - `tiktok_description` : 2 à 3 phrases accrocheuses en français + une question pour les commentaires.
-   - `hashtags` : liste de 6 à 10 hashtags pertinents en français commençant par `#`.
+   - `narration` : texte EXACT lu par la voix off en français (8 à 12 mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji.
+   - `visual_prompt` : prompt en ANGLAIS ultra-détaillé, synchronisé avec la phrase, incluant exactement : `{PHOTOREALISTIC_STYLE}`. INTERDICTION du style dessin, cartoon, anime ou peinture.
+   - `wikimedia_query` : 2 à 4 mots-clés factuels en anglais/français pour image fallback.
+4. Métadonnées TikTok optimisées :
+   - `cover_title` : 2 à 5 mots chocs en français.
+   - `cover_subtitle` : 4 à 7 mots intriguants en français.
+   - `tiktok_description` : 1 à 2 phrases virales + question qui déclenche les commentaires.
+   - `hashtags` : 6 à 9 hashtags français pertinents commençant par `#` (inclure `#velox`).
 
 Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
 {{
@@ -222,44 +227,49 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
     }}
   ],
   "tiktok_description": "...",
-  "hashtags": ["#histoire", "#mystere"]
+  "hashtags": ["#velox", "#insolite", "#viral"]
 }}"""
 
 
 def generate_script(topic: Topic) -> VideoScript:
-    """Generate an 18-22 scene emotional French TikTok script grounded in Wikipedia."""
-    logger.info("Rédaction du script Gemini (%s) pour : %s", GEMINI_MODEL, topic.title)
+    """Generate a punchy 45-55s emotional French TikTok script for Velox."""
+    logger.info("Rédaction du script Velox (%s) : %s", GEMINI_MODEL, topic.title)
     payload = _call_gemini_script(_build_base_prompt(topic))
     script = _parse_script_payload(payload, topic)
     word_count = _count_words(script.full_narration)
     logger.info("Script initial généré : %d scènes, %d mots.", len(script.scenes), word_count)
 
-    if word_count < 180 or len(script.scenes) < 18:
-        logger.info("Script un peu court (%d mots, %d scènes). Demande d'expansion...", word_count, len(script.scenes))
+    if word_count < 110 or word_count > 165 or len(script.scenes) < 12:
+        logger.info("Ajustement durée/scènes du script (%d mots, %d scènes)...", word_count, len(script.scenes))
         expand_note = (
-            f"ATTENTION : La tentative précédente faisait seulement {word_count} mots et {len(script.scenes)} scènes. "
-            "Cette fois, développe davantage les détails historiques vérifiés, l'émotion et le suspense (en gardant un ton oral et humain !) "
-            "pour atteindre OBLIGATOIREMENT 205 à 240 mots et 18 à 22 scènes courtes."
+            f"AJUSTEMENT REQUIS : la tentative précédente faisait {word_count} mots et {len(script.scenes)} scènes. "
+            "Respecte STRICTEMENT 120 à 140 mots et 12 à 15 scènes dynamiques pour tenir exactement entre 45 et 55 secondes."
         )
-        retry_payload = _call_gemini_script(_build_base_prompt(topic, target_words="205 à 240", expand_note=expand_note), temperature=0.8)
+        retry_payload = _call_gemini_script(
+            _build_base_prompt(topic, target_words="120 à 140", expand_note=expand_note),
+            temperature=0.75,
+        )
         retry_script = _parse_script_payload(retry_payload, topic)
         retry_words = _count_words(retry_script.full_narration)
-        logger.info("Script enrichi : %d scènes, %d mots.", len(retry_script.scenes), retry_words)
-        if retry_words > word_count or len(retry_script.scenes) >= 18:
+        logger.info("Script ajusté : %d scènes, %d mots.", len(retry_script.scenes), retry_words)
+        if abs(retry_words - 130) < abs(word_count - 130) or len(retry_script.scenes) >= 12:
             script = retry_script
 
     return script
 
 
 def expand_script_for_duration(script: VideoScript, current_duration: float) -> VideoScript:
-    """Expand an existing script when synthesized audio falls below minimum TikTok length."""
-    logger.info("Expansion supplémentaire du script (durée actuelle %.1fs < 62s)...", current_duration)
+    """Expand script if synthesized voice-over falls below the 42s floor."""
+    logger.info("Expansion script Velox (durée actuelle %.1fs < 42s)...", current_duration)
     expand_note = (
-        f"IMPORTANT : La voix off générée à partir du script précédent ne durait que {current_duration:.1f} secondes. "
-        "Allonge le récit avec des détails historiques vérifiés (toujours sur un ton oral, vivant et émotionnel !) "
-        "pour atteindre STRICTEMENT 225 à 255 mots sur 18 à 22 scènes, afin de dépasser 70 secondes à l'oral."
+        f"IMPORTANT : la voix off ne durait que {current_duration:.1f} secondes. "
+        "Ajoute un peu de suspense et de détails factuels (ton oral/vivant) pour atteindre STRICTEMENT "
+        "135 à 150 mots sur 12 à 15 scènes (objectif final : 48 à 53 secondes)."
     )
-    payload = _call_gemini_script(_build_base_prompt(script.topic, target_words="225 à 255", expand_note=expand_note), temperature=0.75)
+    payload = _call_gemini_script(
+        _build_base_prompt(script.topic, target_words="135 à 150", expand_note=expand_note),
+        temperature=0.75,
+    )
     expanded = _parse_script_payload(payload, script.topic)
     logger.info("Script étendu : %d scènes, %d mots.", len(expanded.scenes), _count_words(expanded.full_narration))
     return expanded

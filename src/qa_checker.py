@@ -1,4 +1,4 @@
-"""Quality assurance checks for rendered MP4 videos using ffprobe."""
+"""Quality assurance checks for rendered Velox MP4 videos using ffprobe."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def evaluate_probe_data(
     expected_height: int = TARGET_HEIGHT,
     min_duration_sec: float = MIN_DURATION_SEC,
 ) -> QAResult:
-    """Evaluate parsed ffprobe JSON metadata against TikTok delivery requirements."""
+    """Evaluate parsed ffprobe JSON metadata against TikTok Content Posting v2 specs."""
     errors: list[str] = []
     streams = probe_data.get("streams", []) or []
     fmt = probe_data.get("format", {}) or {}
@@ -56,10 +56,13 @@ def evaluate_probe_data(
 
     if not video_stream:
         errors.append("Aucune piste vidéo détectée.")
-    elif width != expected_width or height != expected_height:
-        errors.append(
-            f"Résolution invalide : {width}x{height} (attendu : {expected_width}x{expected_height})."
-        )
+    else:
+        if width != expected_width or height != expected_height:
+            errors.append(
+                f"Résolution invalide : {width}x{height} (attendu : {expected_width}x{expected_height})."
+            )
+        if video_codec and video_codec.lower() != "h264":
+            errors.append(f"Codec vidéo inattendu : {video_codec} (attendu : h264).")
 
     audio_codec = str(audio_stream.get("codec_name", "")) if audio_stream else ""
     sample_rate = int(audio_stream.get("sample_rate", 0) or 0) if audio_stream else 0
@@ -68,6 +71,8 @@ def evaluate_probe_data(
     if not audio_stream:
         errors.append("Aucune piste audio détectée.")
     else:
+        if audio_codec and audio_codec.lower() != "aac":
+            errors.append(f"Codec audio inattendu : {audio_codec} (attendu : aac).")
         if sample_rate <= 0:
             errors.append("Fréquence d'échantillonnage audio invalide.")
         if channels <= 0:
@@ -105,7 +110,7 @@ def check_video(
     expected_height: int = TARGET_HEIGHT,
     min_duration_sec: float = MIN_DURATION_SEC,
 ) -> QAResult:
-    """Inspect rendered MP4 via ffprobe and verify resolution, duration, and audio."""
+    """Inspect rendered MP4 via ffprobe and verify resolution, H.264/AAC codecs, duration, and audio."""
     if not video_path.exists():
         return QAResult(
             passed=False,

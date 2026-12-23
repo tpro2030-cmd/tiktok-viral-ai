@@ -1,8 +1,9 @@
-"""French voice-over synthesis using edge-tts (fr-FR-RemyMultilingualNeural / fallback Vivienne)."""
+"""Expressive French voice-over synthesis using edge-tts with native WordBoundary timestamps."""
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import subprocess
 import time
@@ -11,10 +12,19 @@ from typing import Sequence
 
 import edge_tts
 
-from src.config import TARGET_MIN_DURATION_SEC, TTS_FALLBACK_VOICE, TTS_RATE, TTS_VOICE
+from src.config import (
+    TTS_FALLBACK_VOICE,
+    TTS_PITCH,
+    TTS_RATE,
+    TTS_TERTIARY_VOICE,
+    TTS_VOICE,
+)
 from src.scriptwriter import Scene
+from src.subtitle_engine import WordTiming
 
 logger = logging.getLogger(__name__)
+
+_EDGE_TTS_TICKS_PER_SEC = 10_000_000.0
 
 
 def get_media_duration(file_path: Path) -> float:
@@ -33,9 +43,98 @@ def get_media_duration(file_path: Path) -> float:
     return float(result.stdout.strip())
 
 
-async def _run_edge_tts(text: str, output_path: Path, voice: str, rate: str) -> None:
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-    await communicate.save(str(output_path))
+def _split_text_timings(text: str, start_sec: float, end_sec: float) -> list[WordTiming]:
+    """Proportionally distribute a time span across whitespace-separated words."""
+    tokens = [tok.strip() for tok in text.split() if tok.strip()]
+    if not tokens:
+        return []
+    total_dur = max(0.08 * len(tokens), end_sec - start_sec)
+    weights = [max(1, len(tok)) for tok in tokens]
+    total_weight = float(sum(weights))
+
+    cursor = max(0.0, start_sec)
+    timings: list[WordTiming] = []
+    for tok, weight in zip(tokens, weights):
+        word_dur = total_dur * (weight / total_weight)
+        timings.append(WordTiming(text=tok, start=cursor, end=cursor + word_dur))
+        cursor += word_dur
+    return timings
+
+
+def build_word_timings(
+    text: str,
+    total_duration: float,
+    word_events: Sequence[dict] | None = None,
+    sentence_events: Sequence[dict] | None = None,
+) -> list[WordTiming]:
+    """Resolve best available synchronized word timings (WordBoundary > SentenceBoundary > proportional)."""
+    if word_events:
+        timings: list[WordTiming] = []
+        for ev in word_events:
+            word_text = str(ev.get("text", "")).strip()
+            if not word_text:
+                continue
+            start = max(0.0, float(ev.get("offset", 0)) / _EDGE_TTS_TICKS_PER_SEC)
+            dur = max(0.04, float(ev.get("duration", 0)) / _EDGE_TTS_TICKS_PER_SEC)
+            timings.append(WordTiming(text=word_text, start=start, end=start + dur))
+        if timings:
+            return timings
+
+    if sentence_events:
+        timings = []
+        for ev in sentence_events:
+            s_text = str(ev.get("text", "")).strip()
+            if not s_text:
+                continue
+            start = max(0.0, float(ev.get("offset", 0)) / _EDGE_TTS_TICKS_PER_SEC)
+            dur = max(0.15, float(ev.get("duration", 0)) / _EDGE_TTS_TICKS_PER_SEC)
+            timings.extend(_split_text_timings(s_text, start, start + dur))
+        if timings:
+            return timings
+
+    return _split_text_timings(text, 0.0, max(0.5, total_duration))
+
+
+def _create_communicate(text: str, voice: str, rate: str, pitch: str) -> edge_tts.Communicate:
+    kwargs: dict[str, str] = {
+        "text": text,
+        "voice": voice,
+        "rate": rate,
+        "pitch": pitch,
+    }
+    try:
+        sig = inspect.signature(edge_tts.Communicate.__init__)
+        if "boundary" in sig.parameters:
+            kwargs["boundary"] = "WordBoundary"
+    except (TypeError, ValueError):
+        pass
+    return edge_tts.Communicate(**kwargs)
+
+
+async def _stream_edge_tts(
+    text: str,
+    output_path: Path,
+    voice: str,
+    rate: str,
+    pitch: str,
+) -> tuple[list[dict], list[dict]]:
+    communicate = _create_communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+    word_events: list[dict] = []
+    sentence_events: list[dict] = []
+
+    with output_path.open("wb") as audio_fh:
+        async for chunk in communicate.stream():
+            chunk_type = chunk.get("type")
+            if chunk_type == "audio":
+                data = chunk.get("data")
+                if data:
+                    audio_fh.write(data)
+            elif chunk_type == "WordBoundary":
+                word_events.append(chunk)
+            elif chunk_type == "SentenceBoundary":
+                sentence_events.append(chunk)
+
+    return word_events, sentence_events
 
 
 def synthesize_voiceover(
@@ -44,18 +143,21 @@ def synthesize_voiceover(
     voice: str = TTS_VOICE,
     fallback_voice: str = TTS_FALLBACK_VOICE,
     rate: str = TTS_RATE,
+    pitch: str = TTS_PITCH,
     max_retries: int = 3,
-    min_duration_sec: float = 62.5,
-) -> float:
-    """Generate expressive French MP3 narration with automatic fallback voice."""
+    min_pacing_sec: float = 43.0,
+    max_pacing_sec: float = 58.0,
+) -> tuple[float, list[WordTiming]]:
+    """Generate expressive French MP3 narration and return (duration_sec, word_timings)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cleaned_text = text.strip()
     if not cleaned_text:
         raise ValueError("Le texte de narration est vide.")
 
-    voices_to_try: list[str] = [voice]
-    if fallback_voice and fallback_voice != voice:
-        voices_to_try.append(fallback_voice)
+    voices_to_try: list[str] = []
+    for candidate in (voice, fallback_voice, TTS_TERTIARY_VOICE):
+        if candidate and candidate not in voices_to_try:
+            voices_to_try.append(candidate)
 
     last_error: Exception | None = None
     for v_idx, active_voice in enumerate(voices_to_try):
@@ -63,36 +165,77 @@ def synthesize_voiceover(
         for attempt in range(1, attempts + 1):
             try:
                 logger.info(
-                    "Génération voix off edge-tts (%s, vitesse=%s, tentative %d/%d)...",
+                    "Génération voix off edge-tts (%s, rate=%s, pitch=%s, tentative %d/%d)...",
                     active_voice,
                     rate,
+                    pitch,
                     attempt,
                     attempts,
                 )
-                asyncio.run(_run_edge_tts(cleaned_text, output_path, active_voice, rate))
+                word_events, sentence_events = asyncio.run(
+                    _stream_edge_tts(cleaned_text, output_path, active_voice, rate, pitch)
+                )
                 if not output_path.exists() or output_path.stat().st_size < 1024:
                     raise RuntimeError("Le fichier audio généré est vide ou invalide.")
-                duration = get_media_duration(output_path)
-                logger.info("Voix off générée (%s) : %.2f s (%s)", active_voice, duration, output_path.name)
 
-                # Safety adjustment if the faster voice spoke slightly too quickly
-                if duration < min_duration_sec and rate == TTS_RATE:
-                    logger.info(
-                        "Durée audio %.2fs < %.1fs : régénération à vitesse normale (+0%%) pour atteindre %.0f-85s.",
-                        duration,
-                        min_duration_sec,
-                        TARGET_MIN_DURATION_SEC,
-                    )
-                    return synthesize_voiceover(
-                        text=cleaned_text,
-                        output_path=output_path,
-                        voice=active_voice,
-                        fallback_voice=fallback_voice,
-                        rate="+0%",
-                        max_retries=2,
-                        min_duration_sec=0.0,
-                    )
-                return duration
+                duration = get_media_duration(output_path)
+                word_timings = build_word_timings(
+                    cleaned_text,
+                    duration,
+                    word_events=word_events,
+                    sentence_events=sentence_events,
+                )
+                timing_source = (
+                    "WordBoundary"
+                    if word_events
+                    else ("SentenceBoundary" if sentence_events else "proportionnel")
+                )
+                logger.info(
+                    "Voix off générée (%s) : %.2f s | %d mots (%s)",
+                    active_voice,
+                    duration,
+                    len(word_timings),
+                    timing_source,
+                )
+
+                # Keep narration squarely inside the 45-55s Velox window
+                if rate == TTS_RATE:
+                    if duration < min_pacing_sec:
+                        logger.info(
+                            "Durée %.2fs < %.1fs : régénération à débit naturel (+0%%).",
+                            duration,
+                            min_pacing_sec,
+                        )
+                        return synthesize_voiceover(
+                            text=cleaned_text,
+                            output_path=output_path,
+                            voice=active_voice,
+                            fallback_voice=fallback_voice,
+                            rate="+0%",
+                            pitch=pitch,
+                            max_retries=2,
+                            min_pacing_sec=0.0,
+                            max_pacing_sec=999.0,
+                        )
+                    if duration > max_pacing_sec:
+                        logger.info(
+                            "Durée %.2fs > %.1fs : régénération à débit dynamique (+10%%).",
+                            duration,
+                            max_pacing_sec,
+                        )
+                        return synthesize_voiceover(
+                            text=cleaned_text,
+                            output_path=output_path,
+                            voice=active_voice,
+                            fallback_voice=fallback_voice,
+                            rate="+10%",
+                            pitch=pitch,
+                            max_retries=2,
+                            min_pacing_sec=0.0,
+                            max_pacing_sec=999.0,
+                        )
+
+                return duration, word_timings
             except Exception as exc:
                 last_error = exc
                 logger.warning(
@@ -103,7 +246,7 @@ def synthesize_voiceover(
                     exc,
                 )
                 if attempt < attempts:
-                    time.sleep(2.0 * attempt)
+                    time.sleep(2.0 * (2 ** (attempt - 1)))
 
         if v_idx < len(voices_to_try) - 1:
             logger.warning("Bascule vers la voix de secours : %s", voices_to_try[v_idx + 1])
@@ -116,7 +259,7 @@ def synthesize_voiceover(
 def allocate_scene_durations(
     scenes: Sequence[Scene],
     total_duration: float,
-    min_scene_sec: float = 1.8,
+    min_scene_sec: float = 2.0,
 ) -> list[float]:
     """Distribute total duration across scenes proportionally to narration length."""
     if not scenes:
@@ -132,7 +275,6 @@ def allocate_scene_durations(
     raw = [max(effective_min, total_duration * (w / total_weight)) for w in weights]
     scale = total_duration / sum(raw)
     durations = [round(d * scale, 4) for d in raw]
-    # Keep exact sum matching total_duration
     diff = round(total_duration - sum(durations), 4)
     durations[-1] = round(durations[-1] + diff, 4)
     return durations

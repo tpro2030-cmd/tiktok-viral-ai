@@ -1,65 +1,241 @@
-"""Optional TikTok publishing via the official Content Posting API (inbox upload)."""
+"""TikTok Content Posting API v2 publisher with OAuth token refresh, Direct Post, and Inbox fallback."""
 
 from __future__ import annotations
 
 import logging
-import math
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-import requests
-
-from src.config import TIKTOK_ACCESS_TOKEN
+from src.config import (
+    TIKTOK_ACCESS_TOKEN,
+    TIKTOK_CLIENT_KEY,
+    TIKTOK_CLIENT_SECRET,
+    TIKTOK_PRIVACY_LEVEL,
+    TIKTOK_REFRESH_TOKEN,
+)
+from src.http_retry import request_with_retry
 
 logger = logging.getLogger(__name__)
 
-TIKTOK_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
+TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
+TIKTOK_DIRECT_POST_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+TIKTOK_INBOX_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
+TIKTOK_STATUS_URL = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
+
 SINGLE_CHUNK_MAX_BYTES = 64 * 1024 * 1024  # 64 MB
 MULTI_CHUNK_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_CAPTION_CHARS = 2200
+VALID_PRIVACY_LEVELS = frozenset(
+    {"SELF_ONLY", "PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR"}
+)
+TERMINAL_STATUSES = frozenset({"PUBLISH_COMPLETE", "SEND_TO_USER_INBOX", "FAILED"})
 
 
 @dataclass
 class PublishResult:
-    """Outcome of the optional TikTok upload step."""
+    """Outcome of the TikTok Content Posting v2 upload pipeline."""
 
     published: bool
     skipped: bool
+    mode: str  # "direct_post" | "inbox_draft" | "skipped" | "failed"
     message: str
     publish_id: str = ""
+    status: str = ""
+    token_refreshed: bool = False
 
 
-def _compute_chunk_params(video_size: int) -> tuple[int, int]:
-    """Return (chunk_size, total_chunk_count) accepted by TikTok FILE_UPLOAD API."""
-    if video_size <= SINGLE_CHUNK_MAX_BYTES:
-        return video_size, 1
-    chunk_size = MULTI_CHUNK_SIZE_BYTES
-    total_chunks = math.ceil(video_size / chunk_size)
-    return chunk_size, total_chunks
+def _safe_json(resp) -> dict[str, Any]:
+    if not resp.content:
+        return {}
+    try:
+        data = resp.json()
+        return data if isinstance(data, dict) else {}
+    except ValueError:
+        return {}
 
 
-def publish_video(video_path: Path, title: str = "") -> PublishResult:
-    """Upload a video to TikTok inbox if TIKTOK_ACCESS_TOKEN is configured."""
-    token = TIKTOK_ACCESS_TOKEN
-    if not token:
-        msg = (
-            "TIKTOK_ACCESS_TOKEN non configuré : publication automatique ignorée. "
-            "Les vidéos (.mp4), couvertures (.png) et descriptions (.txt) sont prêtes "
-            "dans les Artifacts GitHub Actions."
+def _format_tiktok_error(resp, data: dict[str, Any]) -> str:
+    err = data.get("error", {}) if isinstance(data.get("error"), dict) else {}
+    code = err.get("code") or data.get("error") or ""
+    msg = err.get("message") or data.get("error_description") or ""
+    log_id = err.get("log_id") or ""
+    parts = [f"HTTP {resp.status_code}"]
+    if code and code != "ok":
+        parts.append(f"code={code}")
+    if msg:
+        parts.append(str(msg))
+    if log_id:
+        parts.append(f"log_id={log_id}")
+    return " | ".join(parts)
+
+
+def refresh_access_token(
+    client_key: str | None = None,
+    client_secret: str | None = None,
+    refresh_token: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Refresh TikTok OAuth v2 access token using grant_type=refresh_token.
+
+    Never logs client_secret, access_token, or refresh_token.
+    """
+    client_key = TIKTOK_CLIENT_KEY if client_key is None else client_key
+    client_secret = TIKTOK_CLIENT_SECRET if client_secret is None else client_secret
+    refresh_token = TIKTOK_REFRESH_TOKEN if refresh_token is None else refresh_token
+    if not (client_key and client_secret and refresh_token):
+        logger.info("Identifiants OAuth refresh incomplets : rafraîchissement de token ignoré.")
+        return None, None
+
+    logger.info("Rafraîchissement automatique du token OAuth TikTok (/v2/oauth/token/)...")
+    try:
+        resp = request_with_retry(
+            "POST",
+            TIKTOK_TOKEN_URL,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            data={
+                "client_key": client_key,
+                "client_secret": client_secret,
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            },
+            timeout=30,
+            max_attempts=3,
+            label="TikTok OAuth Refresh",
         )
-        logger.info(msg)
-        return PublishResult(published=False, skipped=True, message=msg)
+        data = _safe_json(resp)
+        new_access = str(data.get("access_token", "")).strip()
+        new_refresh = str(data.get("refresh_token", "")).strip()
+        expires_in = data.get("expires_in")
+        if resp.status_code == 200 and new_access:
+            logger.info("Token TikTok rafraîchi avec succès (expires_in=%ss).", expires_in)
+            if new_refresh and new_refresh != refresh_token:
+                logger.info(
+                    "Note : TikTok a renvoyé un nouveau refresh_token (pense à mettre à jour le secret GitHub si rotation activée)."
+                )
+            return new_access, (new_refresh or None)
 
-    if not video_path.exists():
-        msg = f"Fichier vidéo introuvable pour publication TikTok : {video_path}"
-        logger.error(msg)
-        return PublishResult(published=False, skipped=False, message=msg)
+        logger.warning("Échec du rafraîchissement OAuth TikTok : %s", _format_tiktok_error(resp, data))
+        return None, None
+    except Exception as exc:
+        logger.warning("Exception lors du rafraîchissement OAuth TikTok : %s", exc)
+        return None, None
 
-    video_size = video_path.stat().st_size
-    chunk_size, total_chunk_count = _compute_chunk_params(video_size)
+
+def compute_chunk_plan(video_size: int) -> tuple[int, int, list[tuple[int, int]]]:
+    """Return (chunk_size, total_chunk_count, byte_ranges) compatible with TikTok FILE_UPLOAD v2.
+
+    TikTok expects each chunk except the final one to equal `chunk_size`; if the trailing remainder
+    is smaller than 5 MB, it is merged into the preceding chunk.
+    """
+    if video_size <= 0:
+        raise ValueError("La taille de la vidéo doit être positive.")
+    if video_size <= SINGLE_CHUNK_MAX_BYTES:
+        return video_size, 1, [(0, video_size - 1)]
+
+    chunk_size = MULTI_CHUNK_SIZE_BYTES
+    ranges: list[tuple[int, int]] = []
+    start = 0
+    while start < video_size:
+        end = min(start + chunk_size, video_size) - 1
+        ranges.append((start, end))
+        start = end + 1
+
+    # Merge tiny trailing chunk (< 5 MB) into the previous chunk per TikTok spec
+    if len(ranges) >= 2 and (ranges[-1][1] - ranges[-1][0] + 1) < 5 * 1024 * 1024:
+        prev_start, _ = ranges[-2]
+        _, last_end = ranges[-1]
+        ranges[-2] = (prev_start, last_end)
+        ranges.pop()
+
+    return chunk_size, len(ranges), ranges
+
+
+def _upload_chunks(upload_url: str, video_path: Path, video_size: int, byte_ranges: list[tuple[int, int]]) -> None:
+    total = len(byte_ranges)
+    with video_path.open("rb") as fh:
+        for idx, (start_byte, end_byte) in enumerate(byte_ranges, start=1):
+            length = end_byte - start_byte + 1
+            fh.seek(start_byte)
+            blob = fh.read(length)
+            put_headers = {
+                "Content-Type": "video/mp4",
+                "Content-Length": str(len(blob)),
+                "Content-Range": f"bytes {start_byte}-{end_byte}/{video_size}",
+            }
+            logger.info("Upload TikTok chunk %d/%d (%d octets)...", idx, total, len(blob))
+            put_resp = request_with_retry(
+                "PUT",
+                upload_url,
+                headers=put_headers,
+                data=blob,
+                timeout=180,
+                max_attempts=3,
+                label=f"TikTok Upload Chunk {idx}/{total}",
+            )
+            if put_resp.status_code not in (200, 201, 206):
+                raise RuntimeError(f"Upload chunk {idx}/{total} échoué (HTTP {put_resp.status_code}).")
+
+
+def _init_direct_post(
+    access_token: str,
+    video_size: int,
+    chunk_size: int,
+    total_chunk_count: int,
+    caption: str,
+    privacy_level: str,
+) -> tuple[bool, str, str, str]:
+    """Initialize TikTok Direct Post (video.publish). Returns (ok, upload_url, publish_id, err_detail)."""
+    effective_privacy = privacy_level if privacy_level in VALID_PRIVACY_LEVELS else "SELF_ONLY"
+    payload = {
+        "post_info": {
+            "title": caption[:MAX_CAPTION_CHARS],
+            "privacy_level": effective_privacy,
+            "disable_duet": False,
+            "disable_comment": False,
+            "disable_stitch": False,
+        },
+        "source_info": {
+            "source": "FILE_UPLOAD",
+            "video_size": video_size,
+            "chunk_size": chunk_size,
+            "total_chunk_count": total_chunk_count,
+        },
+    }
     headers = {
-        "Authorization": f"Bearer {token}",
+        "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json; charset=UTF-8",
     }
+    logger.info("Tentative Direct Post TikTok (privacy_level=%s)...", effective_privacy)
+    resp = request_with_retry(
+        "POST",
+        TIKTOK_DIRECT_POST_INIT_URL,
+        headers=headers,
+        json=payload,
+        timeout=30,
+        max_attempts=3,
+        label="TikTok Direct Post Init",
+    )
+    data = _safe_json(resp)
+    err_code = (data.get("error") or {}).get("code") if isinstance(data.get("error"), dict) else None
+    if resp.status_code == 200 and err_code in (None, "ok"):
+        inner = data.get("data") or {}
+        upload_url = str(inner.get("upload_url", "")).strip()
+        publish_id = str(inner.get("publish_id", "")).strip()
+        if upload_url and publish_id:
+            return True, upload_url, publish_id, ""
+        return False, "", publish_id, "Réponse Direct Post incomplète (upload_url/publish_id manquant)."
+
+    return False, "", "", _format_tiktok_error(resp, data)
+
+
+def _init_inbox_draft(
+    access_token: str,
+    video_size: int,
+    chunk_size: int,
+    total_chunk_count: int,
+) -> tuple[bool, str, str, str]:
+    """Initialize TikTok Inbox Draft upload (video.upload fallback)."""
     payload = {
         "source_info": {
             "source": "FILE_UPLOAD",
@@ -68,46 +244,208 @@ def publish_video(video_path: Path, title: str = "") -> PublishResult:
             "total_chunk_count": total_chunk_count,
         }
     }
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json; charset=UTF-8",
+    }
+    logger.info("Bascule fallback : envoi en brouillon Inbox TikTok (/v2/post/publish/inbox/video/init/)...")
+    resp = request_with_retry(
+        "POST",
+        TIKTOK_INBOX_INIT_URL,
+        headers=headers,
+        json=payload,
+        timeout=30,
+        max_attempts=3,
+        label="TikTok Inbox Init",
+    )
+    data = _safe_json(resp)
+    err_code = (data.get("error") or {}).get("code") if isinstance(data.get("error"), dict) else None
+    if resp.status_code == 200 and err_code in (None, "ok"):
+        inner = data.get("data") or {}
+        upload_url = str(inner.get("upload_url", "")).strip()
+        publish_id = str(inner.get("publish_id", "")).strip()
+        if upload_url and publish_id:
+            return True, upload_url, publish_id, ""
+        return False, "", publish_id, "Réponse Inbox Draft incomplète (upload_url/publish_id manquant)."
+
+    return False, "", "", _format_tiktok_error(resp, data)
+
+
+def _poll_publish_status(
+    access_token: str,
+    publish_id: str,
+    max_polls: int = 5,
+    poll_interval_sec: float = 5.0,
+) -> str:
+    """Poll TikTok publish status endpoint and log progress/final state."""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json; charset=UTF-8",
+    }
+    last_status = "PROCESSING_UPLOAD"
+    for attempt in range(1, max_polls + 1):
+        try:
+            resp = request_with_retry(
+                "POST",
+                TIKTOK_STATUS_URL,
+                headers=headers,
+                json={"publish_id": publish_id},
+                timeout=20,
+                max_attempts=2,
+                label="TikTok Status Fetch",
+            )
+            data = _safe_json(resp)
+            if resp.status_code != 200:
+                logger.warning("Status fetch TikTok (essai %d/%d) : %s", attempt, max_polls, _format_tiktok_error(resp, data))
+                break
+            inner = data.get("data") or {}
+            status = str(inner.get("status", "")).strip() or last_status
+            fail_reason = str(inner.get("fail_reason", "")).strip()
+            last_status = status
+            logger.info(
+                "Statut TikTok (publish_id=%s, poll %d/%d) : %s%s",
+                publish_id,
+                attempt,
+                max_polls,
+                status,
+                f" ({fail_reason})" if fail_reason else "",
+            )
+            if status in TERMINAL_STATUSES:
+                return status
+        except Exception as exc:
+            logger.warning("Erreur polling statut TikTok : %s", exc)
+            break
+
+        if attempt < max_polls:
+            time.sleep(poll_interval_sec)
+
+    return last_status
+
+
+def publish_video(
+    video_path: Path,
+    caption: str = "",
+    privacy_level: str = TIKTOK_PRIVACY_LEVEL,
+) -> PublishResult:
+    """Refresh OAuth token, publish via Direct Post (privacy_level), or fallback to Inbox Draft."""
+    if not video_path.exists():
+        msg = f"Fichier vidéo introuvable pour publication TikTok : {video_path}"
+        logger.error(msg)
+        return PublishResult(published=False, skipped=False, mode="failed", message=msg)
+
+    # 1. Mandatory OAuth token refresh attempt before uploading
+    refreshed_access, _new_refresh = refresh_access_token()
+    access_token = refreshed_access or TIKTOK_ACCESS_TOKEN
+    token_refreshed = refreshed_access is not None
+
+    if not access_token:
+        msg = (
+            "Aucun token TikTok valide disponible (ni refresh OAuth réussi ni TIKTOK_ACCESS_TOKEN défini). "
+            "Publication ignorée — la vidéo reste disponible dans les Artifacts GitHub."
+        )
+        logger.warning(msg)
+        return PublishResult(published=False, skipped=True, mode="skipped", message=msg)
+
+    video_size = video_path.stat().st_size
+    chunk_size, total_chunks, byte_ranges = compute_chunk_plan(video_size)
+
+    # 2. Primary attempt: Direct Post (video.publish)
+    direct_ok, upload_url, publish_id, direct_err = _init_direct_post(
+        access_token=access_token,
+        video_size=video_size,
+        chunk_size=chunk_size,
+        total_chunk_count=total_chunks,
+        caption=caption,
+        privacy_level=privacy_level,
+    )
+    if direct_ok:
+        try:
+            _upload_chunks(upload_url, video_path, video_size, byte_ranges)
+            status = _poll_publish_status(access_token, publish_id)
+            if status == "FAILED":
+                msg = f"Direct Post TikTok échoué après upload (publish_id={publish_id}, status={status})."
+                logger.error(msg)
+                return PublishResult(
+                    published=False,
+                    skipped=False,
+                    mode="direct_post",
+                    publish_id=publish_id,
+                    status=status,
+                    token_refreshed=token_refreshed,
+                    message=msg,
+                )
+            msg = (
+                f"Direct Post TikTok envoyé avec succès "
+                f"(publish_id={publish_id}, privacy={privacy_level}, status={status})."
+            )
+            logger.info(msg)
+            return PublishResult(
+                published=True,
+                skipped=False,
+                mode="direct_post",
+                publish_id=publish_id,
+                status=status,
+                token_refreshed=token_refreshed,
+                message=msg,
+            )
+        except Exception as exc:
+            direct_err = f"Upload Direct Post échoué : {exc}"
+            logger.warning("%s — tentative de fallback en brouillon Inbox.", direct_err)
+    else:
+        logger.warning("Direct Post TikTok refusé/indisponible (%s) — fallback vers Inbox Draft.", direct_err)
+
+    # 3. Automatic fallback: Inbox Draft (video.upload)
+    inbox_ok, inbox_url, inbox_id, inbox_err = _init_inbox_draft(
+        access_token=access_token,
+        video_size=video_size,
+        chunk_size=chunk_size,
+        total_chunk_count=total_chunks,
+    )
+    if not inbox_ok:
+        msg = f"Échec Direct Post ({direct_err}) ET échec Inbox Draft ({inbox_err})."
+        logger.error(msg)
+        return PublishResult(
+            published=False,
+            skipped=False,
+            mode="failed",
+            token_refreshed=token_refreshed,
+            message=msg,
+        )
 
     try:
-        logger.info("Initialisation de l'upload TikTok Inbox pour %s (%s)...", video_path.name, title or "sans titre")
-        init_resp = requests.post(TIKTOK_INIT_URL, headers=headers, json=payload, timeout=30)
-        init_data = init_resp.json() if init_resp.content else {}
-        if init_resp.status_code != 200 or init_data.get("error", {}).get("code") not in (None, "ok"):
-            err_msg = init_data.get("error", {}).get("message") or f"HTTP {init_resp.status_code}"
-            msg = f"Échec init TikTok API : {err_msg}"
+        _upload_chunks(inbox_url, video_path, video_size, byte_ranges)
+        status = _poll_publish_status(access_token, inbox_id)
+        if status == "FAILED":
+            msg = f"Inbox Draft TikTok échoué après upload (publish_id={inbox_id}, status={status})."
             logger.error(msg)
-            return PublishResult(published=False, skipped=False, message=msg)
-
-        data = init_data.get("data", {})
-        upload_url = str(data.get("upload_url", "")).strip()
-        publish_id = str(data.get("publish_id", "")).strip()
-        if not upload_url:
-            msg = "Réponse TikTok API incomplète (upload_url manquant)."
-            logger.error(msg)
-            return PublishResult(published=False, skipped=False, message=msg)
-
-        # Upload MP4 in one or more sequential chunks
-        with video_path.open("rb") as fh:
-            for idx in range(total_chunk_count):
-                start_byte = idx * chunk_size
-                blob = fh.read(chunk_size)
-                end_byte = start_byte + len(blob) - 1
-                put_headers = {
-                    "Content-Type": "video/mp4",
-                    "Content-Length": str(len(blob)),
-                    "Content-Range": f"bytes {start_byte}-{end_byte}/{video_size}",
-                }
-                put_resp = requests.put(upload_url, headers=put_headers, data=blob, timeout=180)
-                if put_resp.status_code not in (200, 201, 206):
-                    msg = f"Échec upload chunk {idx + 1}/{total_chunk_count} TikTok (HTTP {put_resp.status_code})."
-                    logger.error(msg)
-                    return PublishResult(published=False, skipped=False, message=msg, publish_id=publish_id)
-
-        msg = f"Vidéo envoyée dans la boîte de réception TikTok (publish_id={publish_id})."
+            return PublishResult(
+                published=False,
+                skipped=False,
+                mode="inbox_draft",
+                publish_id=inbox_id,
+                status=status,
+                token_refreshed=token_refreshed,
+                message=msg,
+            )
+        msg = f"Vidéo envoyée en brouillon TikTok Inbox (publish_id={inbox_id}, status={status})."
         logger.info(msg)
-        return PublishResult(published=True, skipped=False, message=msg, publish_id=publish_id)
+        return PublishResult(
+            published=True,
+            skipped=False,
+            mode="inbox_draft",
+            publish_id=inbox_id,
+            status=status,
+            token_refreshed=token_refreshed,
+            message=msg,
+        )
     except Exception as exc:
-        msg = f"Erreur lors de la publication TikTok : {exc}"
+        msg = f"Échec upload Inbox Draft TikTok (publish_id={inbox_id}) : {exc}"
         logger.error(msg)
-        return PublishResult(published=False, skipped=False, message=msg)
+        return PublishResult(
+            published=False,
+            skipped=False,
+            mode="failed",
+            publish_id=inbox_id,
+            token_refreshed=token_refreshed,
+            message=msg,
+        )

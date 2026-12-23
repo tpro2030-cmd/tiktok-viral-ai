@@ -1,4 +1,4 @@
-"""Central configuration for TikTok Viral AI — GitHub Actions Edition."""
+"""Central configuration for Velox — Automated TikTok Video Pipeline."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ try:
 except ImportError:
     pass
 
+# Branding
+CHANNEL_NAME: str = "Velox"
+
 # Directories
 BASE_DIR: Path = Path(__file__).resolve().parent.parent
 DATA_DIR: Path = BASE_DIR / "data"
@@ -24,39 +27,40 @@ WORK_DIR: Path = BASE_DIR / "work"
 # Secrets / API keys
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
 YOUTUBE_API_KEY: str = os.getenv("YOUTUBE_API_KEY", "").strip()
+TIKTOK_CLIENT_KEY: str = os.getenv("TIKTOK_CLIENT_KEY", "").strip()
+TIKTOK_CLIENT_SECRET: str = os.getenv("TIKTOK_CLIENT_SECRET", "").strip()
 TIKTOK_ACCESS_TOKEN: str = os.getenv("TIKTOK_ACCESS_TOKEN", "").strip()
+TIKTOK_REFRESH_TOKEN: str = os.getenv("TIKTOK_REFRESH_TOKEN", "").strip()
+TIKTOK_PRIVACY_LEVEL: str = os.getenv("TIKTOK_PRIVACY_LEVEL", "SELF_ONLY").strip() or "SELF_ONLY"
 
 # Models & pipeline count
 GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 try:
-    VIDEO_COUNT: int = max(1, int(os.getenv("VIDEO_COUNT", "2")))
+    VIDEO_COUNT: int = max(1, int(os.getenv("VIDEO_COUNT", "1")))
 except ValueError:
-    VIDEO_COUNT = 2
+    VIDEO_COUNT = 1
 
-# Video & audio targets
+# Video & audio targets (Velox 45-55s high-retention format)
 TARGET_WIDTH: int = 1080
 TARGET_HEIGHT: int = 1920
 POLLINATIONS_HEIGHT: int = 2120
 TARGET_FPS: int = 30
-MIN_DURATION_SEC: float = 61.0
-TARGET_MIN_DURATION_SEC: float = 65.0
-TARGET_MAX_DURATION_SEC: float = 85.0
+MIN_DURATION_SEC: float = 40.0
+TARGET_MIN_DURATION_SEC: float = 45.0
+TARGET_MAX_DURATION_SEC: float = 55.0
 AUDIO_LUFS_TARGET: float = -14.0
 AUDIO_TRUE_PEAK: float = -1.5
 AUDIO_LRA_TARGET: float = 11.0
-TAIL_PAD_SEC: float = 0.6
+TAIL_PAD_SEC: float = 0.5
 
-# Text-to-Speech (edge-tts)
-TTS_VOICE: str = "fr-FR-RemyMultilingualNeural"
-TTS_FALLBACK_VOICE: str = "fr-FR-VivienneMultilingualNeural"
-TTS_RATE: str = "+4%"
-
-# Subtitles (faster-whisper)
-WHISPER_MODEL: str = "small"
-WHISPER_DEVICE: str = "cpu"
-WHISPER_COMPUTE_TYPE: str = "int8"
+# Text-to-Speech (edge-tts with native WordBoundary timestamps)
+TTS_VOICE: str = os.getenv("TTS_VOICE", "fr-FR-HenriNeural").strip() or "fr-FR-HenriNeural"
+TTS_FALLBACK_VOICE: str = os.getenv("TTS_FALLBACK_VOICE", "fr-FR-DeniseNeural").strip() or "fr-FR-DeniseNeural"
+TTS_TERTIARY_VOICE: str = "fr-FR-RemyMultilingualNeural"
+TTS_RATE: str = os.getenv("TTS_RATE", "+5%").strip() or "+5%"
+TTS_PITCH: str = os.getenv("TTS_PITCH", "+2Hz").strip() or "+2Hz"
 
 # HTTP headers (required by Wikipedia REST API & Wikimedia Commons)
 HTTP_HEADERS: dict[str, str] = {
-    "User-Agent": "TikTokViralAI/1.0 (https://github.com/; History Automation Bot)"
+    "User-Agent": "VeloxTikTokBot/2.0 (https://github.com/tpro2030-cmd/tiktok-viral-ai; Automated Content Pipeline)"
 }
