@@ -14,5 +14,13 @@
     "wikipedia_url": "https://fr.wikipedia.org/wiki/Francisco_Franco",
     "source": "gemini_wikipedia",
     "created_at": "2026-12-23T22:34:09.398945+00:00"
+  },
+  {
+    "slug": "l-incroyable-imposture-de-l-homme-qui-a-vendu-la-tour-eiffel",
+    "title": "L'incroyable imposture de l'homme qui a vendu la Tour Eiffel",
+    "wikipedia_title": "Victor Lustig",
+    "wikipedia_url": "https://fr.wikipedia.org/wiki/Victor_Lustig",
+    "source": "gemini_wikipedia",
+    "created_at": "2026-12-23T22:58:43.681829+00:00"
   }
 ]
