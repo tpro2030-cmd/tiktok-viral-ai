@@ -79,7 +79,7 @@ def _produce_single_video(
     logger.info("Source Wikipedia : %s", topic.wikipedia_url)
     logger.info("=" * 72)
 
-    # 2. Scriptwriting (Gemini 2.5 Flash)
+    # 2. Scriptwriting (gemini-3.5-flash-lite)
     script = generate_script(topic)
 
     # 3. French TTS voiceover (edge-tts)
@@ -89,7 +89,7 @@ def _produce_single_video(
     # Extra safety retry if still below 61.5s
     if audio_duration < 61.5:
         script = expand_script_for_duration(script, audio_duration)
-        audio_duration = synthesize_voiceover(script.full_narration, audio_path, rate="-6%", min_duration_sec=0.0)
+        audio_duration = synthesize_voiceover(script.full_narration, audio_path, rate="+4%", min_duration_sec=0.0)
 
     # 4. 9:16 Visuals + Cover PNG
     scenes_dir = job_work_dir / "scenes"

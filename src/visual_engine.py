@@ -21,6 +21,7 @@ from src.topic_selector import Topic
 logger = logging.getLogger(__name__)
 
 BOLD_FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/Montserrat-Black.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
@@ -46,6 +47,23 @@ def _fit_to_vertical(img: Image.Image) -> Image.Image:
     return ImageOps.fit(rgb, (TARGET_WIDTH, TARGET_HEIGHT), method=Image.Resampling.LANCZOS)
 
 
+def _crop_watermark_and_fit(
+    img: Image.Image,
+    edge_crop: float = 0.08,
+    top_crop: float = 0.06,
+    bottom_crop: float = 0.10,
+) -> Image.Image:
+    """Crop outer edges (especially bottom) to remove AI tags/watermarks, then fit to 1080x1920."""
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    left = int(round(w * edge_crop))
+    right = max(left + 1, int(round(w * (1.0 - edge_crop))))
+    top = int(round(h * top_crop))
+    bottom = max(top + 1, int(round(h * (1.0 - bottom_crop))))
+    cropped = rgb.crop((left, top, right, bottom))
+    return ImageOps.fit(cropped, (TARGET_WIDTH, TARGET_HEIGHT), method=Image.Resampling.LANCZOS)
+
+
 def _apply_cinematic_grade(img: Image.Image) -> Image.Image:
     """Apply subtle dark cinematic contrast & vignette (useful for archival Wikimedia photos)."""
     graded = ImageEnhance.Contrast(img).enhance(1.18)
@@ -69,11 +87,11 @@ def _apply_cinematic_grade(img: Image.Image) -> Image.Image:
 
 
 def _download_pollinations_image(prompt: str, seed: int, max_retries: int = 3) -> Image.Image | None:
-    """Fetch a 1080x1920 Flux image from Pollinations.ai with retry and backoff."""
+    """Fetch a 1080x1920 Flux image from Pollinations.ai with retry, backoff, and watermark crop."""
     encoded_prompt = quote(prompt.strip(), safe="")
     url = (
         f"https://image.pollinations.ai/prompt/{encoded_prompt}"
-        f"?width={TARGET_WIDTH}&height={TARGET_HEIGHT}&model=flux&nologo=true&seed={seed}"
+        f"?width={TARGET_WIDTH}&height={TARGET_HEIGHT}&model=flux&nologo=true&enhance=true&seed={seed}"
     )
     backoffs = (3, 7, 15)
 
@@ -87,7 +105,7 @@ def _download_pollinations_image(prompt: str, seed: int, max_retries: int = 3) -
                 raise RuntimeError(f"Réponse non-image ({content_type})")
             img = Image.open(io.BytesIO(resp.content))
             img.load()
-            return _fit_to_vertical(img)
+            return _crop_watermark_and_fit(img)
         except Exception as exc:
             logger.warning("Pollinations échec (tentative %d/%d) : %s", attempt, max_retries, exc)
             if attempt < max_retries:

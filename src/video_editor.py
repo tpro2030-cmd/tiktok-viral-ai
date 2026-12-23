@@ -133,47 +133,61 @@ def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: fl
 
 
 def _build_ken_burns_expr(pattern_idx: int, frames: int) -> tuple[str, str, str]:
-    """Return (z_expr, x_expr, y_expr) for smooth alternating Ken Burns motion."""
+    """Return (z_expr, x_expr, y_expr) for 6 varied, smooth Ken Burns motions."""
     denom = max(1, frames - 1)
-    mode = pattern_idx % 4
+    mode = pattern_idx % 6
     if mode == 0:
         # Smooth zoom in centered
         return (
-            f"1+0.12*on/{denom}",
+            f"1+0.14*on/{denom}",
             "iw/2-(iw/zoom/2)",
             "ih/2-(ih/zoom/2)",
         )
     if mode == 1:
         # Smooth zoom out centered
         return (
-            f"1.12-0.12*on/{denom}",
+            f"1.14-0.14*on/{denom}",
             "iw/2-(iw/zoom/2)",
             "ih/2-(ih/zoom/2)",
         )
     if mode == 2:
         # Subtle pan left-to-right at gentle zoom
         return (
-            "1.10",
+            "1.12",
             f"(iw-iw/zoom)*on/{denom}",
             "ih/2-(ih/zoom/2)",
         )
-    # Subtle pan right-to-left at gentle zoom
+    if mode == 3:
+        # Subtle pan right-to-left at gentle zoom
+        return (
+            "1.12",
+            f"(iw-iw/zoom)*(1-on/{denom})",
+            "ih/2-(ih/zoom/2)",
+        )
+    if mode == 4:
+        # Gentle vertical drift upward with subtle zoom-in
+        return (
+            f"1.06+0.08*on/{denom}",
+            "iw/2-(iw/zoom/2)",
+            f"(ih-ih/zoom)*(1-on/{denom})",
+        )
+    # Gentle vertical drift downward with subtle zoom-out
     return (
-        "1.10",
-        f"(iw-iw/zoom)*(1-on/{denom})",
-        "ih/2-(ih/zoom/2)",
+        f"1.14-0.08*on/{denom}",
+        "iw/2-(iw/zoom/2)",
+        f"(ih-ih/zoom)*on/{denom}",
     )
 
 
 def _render_scene_clip(image_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
-    """Render one 1080x1920 30fps H.264 clip with smooth Ken Burns motion."""
+    """Render one 1080x1920 30fps H.264 clip with high-res jitter-free Ken Burns motion."""
     frames = max(2, int(round(duration_sec * TARGET_FPS)))
     z_expr, x_expr, y_expr = _build_ken_burns_expr(pattern_idx, frames)
 
-    # Upscale before zoompan to prevent sub-pixel rounding jitter
+    # Upscale to 2x internal resolution (2160x3840) before zoompan to prevent rounding jitter
     vf = (
-        f"scale=1350:2400:force_original_aspect_ratio=increase,"
-        f"crop=1350:2400,"
+        f"scale=2160:3840:force_original_aspect_ratio=increase,"
+        f"crop=2160:3840,"
         f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d={frames}:s={TARGET_WIDTH}x{TARGET_HEIGHT}:fps={TARGET_FPS},"
         f"setsar=1,format=yuv420p"
     )
@@ -214,7 +228,7 @@ def build_video(
     work_dir: Path,
     transition_sec: float = 0.4,
 ) -> Path:
-    """Assemble scene images, audio, and ASS subtitles into the final 1080x1920 MP4."""
+    """Assemble scene images, audio, cinema vignette, and ASS subtitles into the final 1080x1920 MP4."""
     if len(scene_images) != len(scene_base_durations):
         raise ValueError("Le nombre d'images ne correspond pas au nombre de durées.")
     if not scene_images:
@@ -244,7 +258,7 @@ def build_video(
         _render_scene_clip(img_path, dur, idx, clip_path)
         clip_paths.append(clip_path)
 
-    # Pass 3: Build xfade + ASS burn-in filter_complex script and encode final MP4
+    # Pass 3: Build xfade + cinema grade + vignette + ASS burn-in filter_complex script
     filter_parts: list[str] = []
     for i in range(len(clip_paths)):
         # Normalize timebase and fps to prevent xfade timebase mismatch errors
@@ -261,7 +275,10 @@ def build_video(
         prev_label = out_label
 
     escaped_ass = escape_ffmpeg_filter_path(ass_path)
-    filter_parts.append(f"[{prev_label}]ass='{escaped_ass}'[vout]")
+    # Apply unifying cinema contrast & vignette BEFORE subtitles so text stays crisp and bright
+    filter_parts.append(
+        f"[{prev_label}]eq=contrast=1.08:saturation=1.05:brightness=-0.02,vignette=PI/4,ass='{escaped_ass}'[vout]"
+    )
 
     filter_script_path = work_dir / "filter_complex.txt"
     filter_script_path.write_text(";\n".join(filter_parts) + "\n", encoding="utf-8")

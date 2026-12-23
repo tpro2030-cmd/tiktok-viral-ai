@@ -11,7 +11,7 @@ from typing import Sequence
 
 import edge_tts
 
-from src.config import TARGET_MIN_DURATION_SEC, TTS_VOICE
+from src.config import TARGET_MIN_DURATION_SEC, TTS_RATE, TTS_VOICE
 from src.scriptwriter import Scene
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ def synthesize_voiceover(
     text: str,
     output_path: Path,
     voice: str = TTS_VOICE,
-    rate: str = "+0%",
+    rate: str = TTS_RATE,
     max_retries: int = 3,
     min_duration_sec: float = 62.5,
 ) -> float:
@@ -62,23 +62,23 @@ def synthesize_voiceover(
             duration = get_media_duration(output_path)
             logger.info("Voix off générée : %.2f s (%s)", duration, output_path.name)
 
-            # Safety adjustment if the voice spoke slightly too fast
-            if duration < min_duration_sec and rate == "+0%":
+            # Safety adjustment if the faster voice spoke slightly too quickly
+            if duration < min_duration_sec and rate == TTS_RATE:
                 logger.info(
-                    "Durée audio %.2fs < %.1fs : régénération à rythme posé (-7%%) pour atteindre %.0f-85s.",
+                    "Durée audio %.2fs < %.1fs : régénération à vitesse normale (+0%%) pour atteindre %.0f-85s.",
                     duration,
                     min_duration_sec,
                     TARGET_MIN_DURATION_SEC,
                 )
-                slower_duration = synthesize_voiceover(
+                natural_duration = synthesize_voiceover(
                     text=cleaned_text,
                     output_path=output_path,
                     voice=voice,
-                    rate="-7%",
+                    rate="+0%",
                     max_retries=2,
                     min_duration_sec=0.0,
                 )
-                return slower_duration
+                return natural_duration
             return duration
         except Exception as exc:
             last_error = exc
@@ -92,7 +92,7 @@ def synthesize_voiceover(
 def allocate_scene_durations(
     scenes: Sequence[Scene],
     total_duration: float,
-    min_scene_sec: float = 2.2,
+    min_scene_sec: float = 1.8,
 ) -> list[float]:
     """Distribute total duration across scenes proportionally to narration length."""
     if not scenes:

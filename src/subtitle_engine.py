@@ -17,9 +17,9 @@ from src.config import (
 
 logger = logging.getLogger(__name__)
 
-# IMPORTANT: ASS uses BGR hex byte order! RGB #FFD700 -> BGR &H00D7FF
+# IMPORTANT: ASS uses BGR hex byte order! RGB #FFD700 -> BGR &H0000D7FF
 ASS_COLOR_WHITE = "&H00FFFFFF"
-ASS_COLOR_ACTIVE_YELLOW = "&H00D7FF"
+ASS_COLOR_ACTIVE_YELLOW = "&H0000D7FF"
 ASS_COLOR_BLACK = "&H00000000"
 
 _cached_whisper_model = None
@@ -74,11 +74,11 @@ def escape_ass_text(text: str) -> str:
 
 def group_words_into_chunks(
     words: Sequence[WordTiming],
-    max_words: int = 4,
-    max_chars: int = 22,
+    max_words: int = 3,
+    max_chars: int = 18,
     max_gap_sec: float = 0.35,
 ) -> list[list[WordTiming]]:
-    """Group word timings into punchy 2-4 word TikTok subtitle chunks."""
+    """Group word timings into punchy 2-3 word viral TikTok subtitle chunks."""
     chunks: list[list[WordTiming]] = []
     current: list[WordTiming] = []
     current_len = 0
@@ -110,7 +110,7 @@ def group_words_into_chunks(
 
 
 def _build_ass_content(words: Sequence[WordTiming]) -> str:
-    """Render styled ASS file content with active-word yellow (#FFD700) highlighting."""
+    """Render styled ASS file content with Montserrat Black and active-word yellow pop effect."""
     header = f"""[Script Info]
 Title: TikTok Viral AI Subtitles
 ScriptType: v4.00+
@@ -122,7 +122,7 @@ PlayResY: {TARGET_HEIGHT}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: TikTok,DejaVu Sans,74,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,6,3,2,70,70,520,1
+Style: TikTok,Montserrat Black,78,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,6,4,2,60,60,420,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -151,7 +151,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     continue
                 if j == idx:
                     rendered_parts.append(
-                        f"{{\\c{ASS_COLOR_ACTIVE_YELLOW}&\\fscx108\\fscy108}}{safe}{{\\c{ASS_COLOR_WHITE}&\\fscx100\\fscy100}}"
+                        f"{{\\c{ASS_COLOR_ACTIVE_YELLOW}&\\t(0,80,\\fscx112\\fscy112)\\t(80,160,\\fscx100\\fscy100)}}{safe}{{\\r}}"
                     )
                 else:
                     rendered_parts.append(safe)

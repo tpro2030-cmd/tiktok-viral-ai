@@ -7,12 +7,12 @@ Pipeline 100 % automatisé et **100 % gratuit** pour générer chaque jour **2 v
 | Étape | Outil | Rôle |
 | --- | --- | --- |
 | Automatisation | GitHub Actions (`ubuntu-latest`) | Exécution quotidienne à 06h00 UTC + déclenchement manuel |
-| Recherche & Script | Gemini (`gemini-2.5-flash`) + Wikipedia REST API | Sélection de 2 faits vérifiés, déduplication & script FR 12–16 scènes |
+| Recherche & Script | Gemini (`gemini-3.5-flash-lite`) + Wikipedia REST API | Sélection de 2 faits vérifiés, déduplication & script FR 18–22 scènes |
 | Découverte (optionnel) | YouTube Data API v3 | Scan des Shorts US récents de la niche Histoire si `YOUTUBE_API_KEY` est fourni |
-| Voix off FR | `edge-tts` (`fr-FR-HenriNeural`) | Voix off masculine naturelle en français |
-| Visuels 9:16 | Pollinations.ai (`flux`) + fallback Wikimedia Commons | 12 à 16 scènes cinématographiques sombres 1080×1920 + couverture `cover.png` (Pillow) |
-| Sous-titres | `faster-whisper` (`small`, CPU `int8`) | Sous-titres `.ass` dynamiques mot par mot (blanc bold, contour noir, mot actif jaune `#FFD700`) |
-| Montage vidéo | FFmpeg (`libx264` + `libass`) | 1080×1920, 30 fps, Ken Burns (`zoompan`), transitions `xfade`, audio normalisé `-14 LUFS` |
+| Voix off FR | `edge-tts` (`fr-FR-HenriNeural`, `+8%`) | Voix off masculine rythmée et naturelle en français |
+| Visuels 9:16 | Pollinations.ai (`flux`, `enhance=true`) + fallback Wikimedia Commons | 18 à 22 plans photo-réalistes 1080×1920 (recadrés sans filigrane) + couverture `cover.png` (Pillow) |
+| Sous-titres | `faster-whisper` (`small`, CPU `int8`) | Sous-titres `.ass` viraux (Montserrat Black 78, 2–3 mots max, mot actif jaune `#FFD700` avec effet pop) |
+| Montage vidéo | FFmpeg (`libx264` + `libass`) | 1080×1920, 30 fps, Ken Burns haute résolution, vignettage cinéma `PI/4`, transitions `xfade`, audio normalisé `-14 LUFS` |
 | Contrôle Qualité | `ffprobe` | Vérification résolution `1080×1920`, durée `>= 61s`, piste audio valide |
 | Publication (optionnel) | TikTok Content Posting API | Envoi vers la boîte de réception TikTok si `TIKTOK_ACCESS_TOKEN` est défini |
 
@@ -28,11 +28,11 @@ tiktok-viral-ai/
 ├── src/
 │   ├── config.py                # Configuration centralisée et constantes
 │   ├── topic_selector.py        # Sélection, YouTube Shorts (opt.), Wikipedia & déduplication
-│   ├── scriptwriter.py          # Script FR 12–16 scènes via Gemini 2.5 Flash
-│   ├── tts_engine.py            # Synthèse vocale edge-tts (fr-FR-HenriNeural)
-│   ├── visual_engine.py         # Images Pollinations Flux + fallback Wikimedia + couverture PNG
-│   ├── subtitle_engine.py       # Sous-titres dynamiques .ass via faster-whisper
-│   ├── video_editor.py          # Montage FFmpeg Ken Burns, xfade, .ass, -14 LUFS
+│   ├── scriptwriter.py          # Script FR 18–22 scènes via gemini-3.5-flash-lite
+│   ├── tts_engine.py            # Synthèse vocale edge-tts (fr-FR-HenriNeural, +8%)
+│   ├── visual_engine.py         # Images Pollinations Flux + recadrage anti-filigrane + Wikimedia + couverture PNG
+│   ├── subtitle_engine.py       # Sous-titres dynamiques .ass Montserrat Black via faster-whisper
+│   ├── video_editor.py          # Montage FFmpeg Ken Burns HD, vignette cinéma, xfade, .ass, -14 LUFS
 │   ├── qa_checker.py            # Validation ffprobe (1080x1920, >= 61s, audio)
 │   └── publisher.py             # Publication TikTok optionnelle
 ├── main.py                      # Orchestrateur principal

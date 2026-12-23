@@ -25,7 +25,7 @@ YOUTUBE_API_KEY: str = os.getenv("YOUTUBE_API_KEY", "").strip()
 TIKTOK_ACCESS_TOKEN: str = os.getenv("TIKTOK_ACCESS_TOKEN", "").strip()
 
 # Models & pipeline count
-GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-2.5-flash"
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 try:
     VIDEO_COUNT: int = max(1, int(os.getenv("VIDEO_COUNT", "2")))
 except ValueError:
@@ -45,6 +45,7 @@ TAIL_PAD_SEC: float = 0.6
 
 # Text-to-Speech (edge-tts)
 TTS_VOICE: str = "fr-FR-HenriNeural"
+TTS_RATE: str = "+8%"
 
 # Subtitles (faster-whisper)
 WHISPER_MODEL: str = "small"

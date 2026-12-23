@@ -325,7 +325,7 @@ def _ask_gemini_for_candidates(
     on_this_day: list[str] | None = None,
     extra_excluded: list[str] | None = None,
 ) -> list[dict[str, str]]:
-    """Ask Gemini 2.5 Flash for 8 unusual, verified historical mystery candidates."""
+    """Ask Gemini (gemini-3.5-flash-lite) for 8 unusual, verified historical mystery candidates."""
     from google.genai import types
 
     client = _create_gemini_client()
@@ -472,7 +472,7 @@ def select_topics(count: int = 2, history_path: Path = HISTORY_FILE) -> list[Top
             except Exception as exc:
                 logger.warning("Échec de la sélection via YouTube Shorts (%s). Bascule vers Gemini + Wikipedia.", exc)
     else:
-        logger.info("YOUTUBE_API_KEY absent : mode Gemini 2.5 Flash + Wikipedia FR.")
+        logger.info("YOUTUBE_API_KEY absent : mode gemini-3.5-flash-lite + Wikipedia FR.")
 
     # Step 2: Gemini + Wikipedia FR mode (up to 2 rounds)
     on_this_day = fetch_on_this_day_events()
