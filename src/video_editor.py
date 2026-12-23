@@ -13,6 +13,7 @@ from src.config import (
     AUDIO_LRA_TARGET,
     AUDIO_LUFS_TARGET,
     AUDIO_TRUE_PEAK,
+    FONTS_DIR,
     TAIL_PAD_SEC,
     TARGET_FPS,
     TARGET_HEIGHT,
@@ -21,7 +22,7 @@ from src.config import (
 
 logger = logging.getLogger(__name__)
 
-XFADE_TRANSITIONS = ("fade", "smoothleft", "smoothright", "fadeblack", "dissolve")
+XFADE_TRANSITIONS = ("fade", "dissolve", "fadeblack")
 
 
 def escape_ffmpeg_filter_path(path: Path) -> str:
@@ -39,7 +40,7 @@ def escape_ffmpeg_filter_path(path: Path) -> str:
 
 def compute_xfade_plan(
     scene_base_durations: Sequence[float],
-    transition_sec: float = 0.4,
+    transition_sec: float = 0.2,
 ) -> tuple[list[float], list[float]]:
     """Return (clip_durations, xfade_offsets) so final merged duration equals sum(base_durations).
 
@@ -133,54 +134,40 @@ def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: fl
 
 
 def _build_ken_burns_expr(pattern_idx: int, frames: int) -> tuple[str, str, str]:
-    """Return (z_expr, x_expr, y_expr) for 6 varied, smooth Ken Burns motions."""
+    """Return (z_expr, x_expr, y_expr) for ultra-subtle cinema micro-motion (max 2%)."""
     denom = max(1, frames - 1)
-    mode = pattern_idx % 6
+    mode = pattern_idx % 4
     if mode == 0:
-        # Smooth zoom in centered
+        # Ultra-subtle zoom in (1.00 -> 1.02)
         return (
-            f"1+0.14*on/{denom}",
+            f"1+0.02*on/{denom}",
             "iw/2-(iw/zoom/2)",
             "ih/2-(ih/zoom/2)",
         )
     if mode == 1:
-        # Smooth zoom out centered
+        # Ultra-subtle zoom out (1.02 -> 1.00)
         return (
-            f"1.14-0.14*on/{denom}",
+            f"1.02-0.02*on/{denom}",
             "iw/2-(iw/zoom/2)",
             "ih/2-(ih/zoom/2)",
         )
     if mode == 2:
-        # Subtle pan left-to-right at gentle zoom
+        # Micro horizontal drift left-to-right at 1.02 zoom
         return (
-            "1.12",
+            "1.02",
             f"(iw-iw/zoom)*on/{denom}",
             "ih/2-(ih/zoom/2)",
         )
-    if mode == 3:
-        # Subtle pan right-to-left at gentle zoom
-        return (
-            "1.12",
-            f"(iw-iw/zoom)*(1-on/{denom})",
-            "ih/2-(ih/zoom/2)",
-        )
-    if mode == 4:
-        # Gentle vertical drift upward with subtle zoom-in
-        return (
-            f"1.06+0.08*on/{denom}",
-            "iw/2-(iw/zoom/2)",
-            f"(ih-ih/zoom)*(1-on/{denom})",
-        )
-    # Gentle vertical drift downward with subtle zoom-out
+    # Micro horizontal drift right-to-left at 1.02 zoom
     return (
-        f"1.14-0.08*on/{denom}",
-        "iw/2-(iw/zoom/2)",
-        f"(ih-ih/zoom)*on/{denom}",
+        "1.02",
+        f"(iw-iw/zoom)*(1-on/{denom})",
+        "ih/2-(ih/zoom/2)",
     )
 
 
 def _render_scene_clip(image_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
-    """Render one 1080x1920 30fps H.264 clip with high-res jitter-free Ken Burns motion."""
+    """Render one 1080x1920 30fps H.264 clip with ultra-stable 2% micro-motion."""
     frames = max(2, int(round(duration_sec * TARGET_FPS)))
     z_expr, x_expr, y_expr = _build_ken_burns_expr(pattern_idx, frames)
 
@@ -226,7 +213,7 @@ def build_video(
     ass_path: Path,
     output_mp4_path: Path,
     work_dir: Path,
-    transition_sec: float = 0.4,
+    transition_sec: float = 0.2,
 ) -> Path:
     """Assemble scene images, audio, cinema vignette, and ASS subtitles into the final 1080x1920 MP4."""
     if len(scene_images) != len(scene_base_durations):
@@ -245,7 +232,7 @@ def build_video(
     norm_audio_path = work_dir / "narration_norm.wav"
     _normalize_audio_loudness(audio_path, norm_audio_path, pad_sec=TAIL_PAD_SEC)
 
-    # Pass 2: Render individual Ken Burns clips
+    # Pass 2: Render individual ultra-stable micro-motion clips
     eff_t = min(transition_sec, min(padded_durations) * 0.4) if len(padded_durations) > 1 else 0.0
     clip_durations, offsets = compute_xfade_plan(padded_durations, transition_sec=eff_t)
     clips_dir = work_dir / "clips"
@@ -254,7 +241,7 @@ def build_video(
     clip_paths: list[Path] = []
     for idx, (img_path, dur) in enumerate(zip(scene_images, clip_durations)):
         clip_path = clips_dir / f"clip_{idx:02d}.mp4"
-        logger.info("Rendu clip Ken Burns %d/%d (%.2fs)...", idx + 1, len(scene_images), dur)
+        logger.info("Rendu clip stable (micro-mouvement 2%%) %d/%d (%.2fs)...", idx + 1, len(scene_images), dur)
         _render_scene_clip(img_path, dur, idx, clip_path)
         clip_paths.append(clip_path)
 
@@ -275,9 +262,11 @@ def build_video(
         prev_label = out_label
 
     escaped_ass = escape_ffmpeg_filter_path(ass_path)
+    escaped_fontsdir = escape_ffmpeg_filter_path(FONTS_DIR)
     # Apply unifying cinema contrast & vignette BEFORE subtitles so text stays crisp and bright
     filter_parts.append(
-        f"[{prev_label}]eq=contrast=1.08:saturation=1.05:brightness=-0.02,vignette=PI/4,ass='{escaped_ass}'[vout]"
+        f"[{prev_label}]eq=contrast=1.08:saturation=1.05:brightness=-0.02,vignette=PI/4,"
+        f"ass=filename='{escaped_ass}':fontsdir='{escaped_fontsdir}'[vout]"
     )
 
     filter_script_path = work_dir / "filter_complex.txt"

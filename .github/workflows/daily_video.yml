@@ -37,9 +37,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-liberation curl
+          mkdir -p assets/fonts
+          if [ ! -s assets/fonts/Montserrat-Black.ttf ]; then
+            curl -fSL "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-Black.ttf" \
+              -o assets/fonts/Montserrat-Black.ttf
+          fi
           sudo mkdir -p /usr/share/fonts/truetype
-          sudo curl -fSL "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-Black.ttf" \
-            -o /usr/share/fonts/truetype/Montserrat-Black.ttf
+          sudo cp assets/fonts/Montserrat-Black.ttf /usr/share/fonts/truetype/Montserrat-Black.ttf
           sudo fc-cache -fv
           fc-list | grep -i "Montserrat"
           ffmpeg -version | head -n 1

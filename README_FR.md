@@ -9,10 +9,10 @@ Pipeline 100 % automatisé et **100 % gratuit** pour générer chaque jour **2 v
 | Automatisation | GitHub Actions (`ubuntu-latest`) | Exécution quotidienne à 06h00 UTC + déclenchement manuel |
 | Recherche & Script | Gemini (`gemini-3.5-flash-lite`) + Wikipedia REST API | Sélection de 2 faits vérifiés, déduplication & script FR 18–22 scènes |
 | Découverte (optionnel) | YouTube Data API v3 | Scan des Shorts US récents de la niche Histoire si `YOUTUBE_API_KEY` est fourni |
-| Voix off FR | `edge-tts` (`fr-FR-HenriNeural`, `+8%`) | Voix off masculine rythmée et naturelle en français |
-| Visuels 9:16 | Pollinations.ai (`flux`, `enhance=true`) + fallback Wikimedia Commons | 18 à 22 plans photo-réalistes 1080×1920 (recadrés sans filigrane) + couverture `cover.png` (Pillow) |
-| Sous-titres | `faster-whisper` (`small`, CPU `int8`) | Sous-titres `.ass` viraux (Montserrat Black 78, 2–3 mots max, mot actif jaune `#FFD700` avec effet pop) |
-| Montage vidéo | FFmpeg (`libx264` + `libass`) | 1080×1920, 30 fps, Ken Burns haute résolution, vignettage cinéma `PI/4`, transitions `xfade`, audio normalisé `-14 LUFS` |
+| Voix off FR | `edge-tts` (`fr-FR-RemyMultilingualNeural`, fallback `Vivienne`, `+4%`) | Voix off humaine et expressive en français (ton oral/émotionnel) |
+| Visuels 9:16 | Pollinations.ai (`flux`, `1080×2120`, `enhance=true`) + fallback Wikimedia | 18 à 22 plans photo-réalistes recadrés de 200 px en bas (zéro zoom, zéro filigrane) + couverture `cover.png` |
+| Sous-titres | `faster-whisper` (`small`, CPU `int8`) + `Montserrat-Black.ttf` embarquée | 1–2 mots max centrés (`Alignment=5`), taille `92`, `Outline=8`, `Shadow=5`, alternance jaune/cyan avec pop |
+| Montage vidéo | FFmpeg (`libx264` + `libass` avec `fontsdir=assets/fonts`) | 1080×1920, 30 fps, plans stables (micro-mouvement 2 % max), `xfade` `0.2s`, vignette `PI/4`, audio `-14 LUFS` |
 | Contrôle Qualité | `ffprobe` | Vérification résolution `1080×1920`, durée `>= 61s`, piste audio valide |
 | Publication (optionnel) | TikTok Content Posting API | Envoi vers la boîte de réception TikTok si `TIKTOK_ACCESS_TOKEN` est défini |
 
@@ -23,16 +23,19 @@ tiktok-viral-ai/
 ├── .github/
 │   └── workflows/
 │       └── daily_video.yml      # Workflow automatique (cron 06h00 UTC + manuel)
+├── assets/
+│   └── fonts/
+│       └── Montserrat-Black.ttf # Police embarquée (utilisée via fontsdir)
 ├── data/
 │   └── history.json             # Historique des sujets traités (anti-doublon)
 ├── src/
 │   ├── config.py                # Configuration centralisée et constantes
 │   ├── topic_selector.py        # Sélection, YouTube Shorts (opt.), Wikipedia & déduplication
-│   ├── scriptwriter.py          # Script FR 18–22 scènes via gemini-3.5-flash-lite
-│   ├── tts_engine.py            # Synthèse vocale edge-tts (fr-FR-HenriNeural, +8%)
-│   ├── visual_engine.py         # Images Pollinations Flux + recadrage anti-filigrane + Wikimedia + couverture PNG
-│   ├── subtitle_engine.py       # Sous-titres dynamiques .ass Montserrat Black via faster-whisper
-│   ├── video_editor.py          # Montage FFmpeg Ken Burns HD, vignette cinéma, xfade, .ass, -14 LUFS
+│   ├── scriptwriter.py          # Script FR émotionnel 18–22 scènes via gemini-3.5-flash-lite
+│   ├── tts_engine.py            # Synthèse vocale edge-tts (Remy / Vivienne, +4%)
+│   ├── visual_engine.py         # Images Pollinations 1080×2120 → crop 200px bas + Wikimedia + couverture PNG
+│   ├── subtitle_engine.py       # Sous-titres 1–2 mots centrés jaune/cyan Montserrat Black
+│   ├── video_editor.py          # Montage FFmpeg stable (2% max), vignette, xfade 0.2s, fontsdir, -14 LUFS
 │   ├── qa_checker.py            # Validation ffprobe (1080x1920, >= 61s, audio)
 │   └── publisher.py             # Publication TikTok optionnelle
 ├── main.py                      # Orchestrateur principal

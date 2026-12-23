@@ -16,6 +16,8 @@ except ImportError:
 BASE_DIR: Path = Path(__file__).resolve().parent.parent
 DATA_DIR: Path = BASE_DIR / "data"
 HISTORY_FILE: Path = DATA_DIR / "history.json"
+ASSETS_DIR: Path = BASE_DIR / "assets"
+FONTS_DIR: Path = ASSETS_DIR / "fonts"
 OUTPUT_DIR: Path = BASE_DIR / "output"
 WORK_DIR: Path = BASE_DIR / "work"
 
@@ -34,6 +36,7 @@ except ValueError:
 # Video & audio targets
 TARGET_WIDTH: int = 1080
 TARGET_HEIGHT: int = 1920
+POLLINATIONS_HEIGHT: int = 2120
 TARGET_FPS: int = 30
 MIN_DURATION_SEC: float = 61.0
 TARGET_MIN_DURATION_SEC: float = 65.0
@@ -44,8 +47,9 @@ AUDIO_LRA_TARGET: float = 11.0
 TAIL_PAD_SEC: float = 0.6
 
 # Text-to-Speech (edge-tts)
-TTS_VOICE: str = "fr-FR-HenriNeural"
-TTS_RATE: str = "+8%"
+TTS_VOICE: str = "fr-FR-RemyMultilingualNeural"
+TTS_FALLBACK_VOICE: str = "fr-FR-VivienneMultilingualNeural"
+TTS_RATE: str = "+4%"
 
 # Subtitles (faster-whisper)
 WHISPER_MODEL: str = "small"

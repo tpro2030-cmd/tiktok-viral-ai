@@ -14,13 +14,14 @@ from urllib.parse import quote
 import requests
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
-from src.config import HTTP_HEADERS, TARGET_HEIGHT, TARGET_WIDTH
+from src.config import FONTS_DIR, HTTP_HEADERS, POLLINATIONS_HEIGHT, TARGET_HEIGHT, TARGET_WIDTH
 from src.scriptwriter import Scene
 from src.topic_selector import Topic
 
 logger = logging.getLogger(__name__)
 
 BOLD_FONT_CANDIDATES = (
+    str(FONTS_DIR / "Montserrat-Black.ttf"),
     "/usr/share/fonts/truetype/Montserrat-Black.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -47,20 +48,15 @@ def _fit_to_vertical(img: Image.Image) -> Image.Image:
     return ImageOps.fit(rgb, (TARGET_WIDTH, TARGET_HEIGHT), method=Image.Resampling.LANCZOS)
 
 
-def _crop_watermark_and_fit(
-    img: Image.Image,
-    edge_crop: float = 0.08,
-    top_crop: float = 0.06,
-    bottom_crop: float = 0.10,
-) -> Image.Image:
-    """Crop outer edges (especially bottom) to remove AI tags/watermarks, then fit to 1080x1920."""
+def _strip_bottom_watermark(img: Image.Image) -> Image.Image:
+    """Slice off bottom 200px of a 1080x2120 image with ZERO zoom or resize."""
     rgb = img.convert("RGB")
     w, h = rgb.size
-    left = int(round(w * edge_crop))
-    right = max(left + 1, int(round(w * (1.0 - edge_crop))))
-    top = int(round(h * top_crop))
-    bottom = max(top + 1, int(round(h * (1.0 - bottom_crop))))
-    cropped = rgb.crop((left, top, right, bottom))
+    if w == TARGET_WIDTH and h >= TARGET_HEIGHT + 200:
+        return rgb.crop((0, 0, TARGET_WIDTH, TARGET_HEIGHT))
+    # Safe fallback if provider returns another resolution: trim bottom proportionally then fit
+    cut_h = max(1, int(round(h * (TARGET_HEIGHT / POLLINATIONS_HEIGHT))))
+    cropped = rgb.crop((0, 0, w, cut_h))
     return ImageOps.fit(cropped, (TARGET_WIDTH, TARGET_HEIGHT), method=Image.Resampling.LANCZOS)
 
 
@@ -87,11 +83,11 @@ def _apply_cinematic_grade(img: Image.Image) -> Image.Image:
 
 
 def _download_pollinations_image(prompt: str, seed: int, max_retries: int = 3) -> Image.Image | None:
-    """Fetch a 1080x1920 Flux image from Pollinations.ai with retry, backoff, and watermark crop."""
+    """Fetch a 1080x2120 Flux image from Pollinations.ai and crop bottom 200px to 1080x1920 with zero zoom."""
     encoded_prompt = quote(prompt.strip(), safe="")
     url = (
         f"https://image.pollinations.ai/prompt/{encoded_prompt}"
-        f"?width={TARGET_WIDTH}&height={TARGET_HEIGHT}&model=flux&nologo=true&enhance=true&seed={seed}"
+        f"?width={TARGET_WIDTH}&height={POLLINATIONS_HEIGHT}&model=flux&nologo=true&enhance=true&seed={seed}"
     )
     backoffs = (3, 7, 15)
 
@@ -105,7 +101,7 @@ def _download_pollinations_image(prompt: str, seed: int, max_retries: int = 3) -
                 raise RuntimeError(f"Réponse non-image ({content_type})")
             img = Image.open(io.BytesIO(resp.content))
             img.load()
-            return _crop_watermark_and_fit(img)
+            return _strip_bottom_watermark(img)
         except Exception as exc:
             logger.warning("Pollinations échec (tentative %d/%d) : %s", attempt, max_retries, exc)
             if attempt < max_retries:

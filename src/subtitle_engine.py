@@ -17,9 +17,10 @@ from src.config import (
 
 logger = logging.getLogger(__name__)
 
-# IMPORTANT: ASS uses BGR hex byte order! RGB #FFD700 -> BGR &H0000D7FF
+# IMPORTANT: ASS uses BGR hex byte order! RGB #FFD700 -> BGR &H0000D7FF, #00FFFF -> BGR &H00FFFF00
 ASS_COLOR_WHITE = "&H00FFFFFF"
 ASS_COLOR_ACTIVE_YELLOW = "&H0000D7FF"
+ASS_COLOR_ACTIVE_CYAN = "&H00FFFF00"
 ASS_COLOR_BLACK = "&H00000000"
 
 _cached_whisper_model = None
@@ -74,11 +75,11 @@ def escape_ass_text(text: str) -> str:
 
 def group_words_into_chunks(
     words: Sequence[WordTiming],
-    max_words: int = 3,
-    max_chars: int = 18,
-    max_gap_sec: float = 0.35,
+    max_words: int = 2,
+    max_chars: int = 14,
+    max_gap_sec: float = 0.30,
 ) -> list[list[WordTiming]]:
-    """Group word timings into punchy 2-3 word viral TikTok subtitle chunks."""
+    """Group word timings into high-impact 1-2 word TikTok subtitle bursts."""
     chunks: list[list[WordTiming]] = []
     current: list[WordTiming] = []
     current_len = 0
@@ -89,13 +90,13 @@ def group_words_into_chunks(
             continue
         if current:
             gap = word.start - current[-1].end
-            prev_ends_sentence = current[-1].text.strip().endswith((".", "!", "?", "…"))
+            prev_ends_pause = current[-1].text.strip().endswith((".", "!", "?", "…", ",", ":", ";"))
             projected_len = current_len + 1 + len(w_text)
             if (
                 len(current) >= max_words
                 or projected_len > max_chars
                 or gap > max_gap_sec
-                or prev_ends_sentence
+                or prev_ends_pause
             ):
                 chunks.append(current)
                 current = []
@@ -110,7 +111,7 @@ def group_words_into_chunks(
 
 
 def _build_ass_content(words: Sequence[WordTiming]) -> str:
-    """Render styled ASS file content with Montserrat Black and active-word yellow pop effect."""
+    """Render bold centered ASS subtitles (1-2 words) alternating yellow/cyan with pop effect."""
     header = f"""[Script Info]
 Title: TikTok Viral AI Subtitles
 ScriptType: v4.00+
@@ -122,7 +123,7 @@ PlayResY: {TARGET_HEIGHT}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: TikTok,Montserrat Black,78,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,6,4,2,60,60,420,1
+Style: TikTok,Montserrat Black,92,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,8,5,5,50,50,50,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -130,6 +131,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     chunks = group_words_into_chunks(words)
     events: list[str] = []
     last_end = 0.0
+    spoken_word_idx = 0
 
     for chunk in chunks:
         chunk_end = chunk[-1].end
@@ -144,6 +146,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 end = start + 0.08
             last_end = end
 
+            active_color = (
+                ASS_COLOR_ACTIVE_YELLOW if spoken_word_idx % 2 == 0 else ASS_COLOR_ACTIVE_CYAN
+            )
+            spoken_word_idx += 1
+
             rendered_parts: list[str] = []
             for j, w in enumerate(chunk):
                 safe = escape_ass_text(w.text).upper()
@@ -151,7 +158,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     continue
                 if j == idx:
                     rendered_parts.append(
-                        f"{{\\c{ASS_COLOR_ACTIVE_YELLOW}&\\t(0,80,\\fscx112\\fscy112)\\t(80,160,\\fscx100\\fscy100)}}{safe}{{\\r}}"
+                        f"{{\\c{active_color}&\\t(0,60,\\fscx118\\fscy118)\\t(60,130,\\fscx100\\fscy100)}}{safe}{{\\r}}"
                     )
                 else:
                     rendered_parts.append(safe)

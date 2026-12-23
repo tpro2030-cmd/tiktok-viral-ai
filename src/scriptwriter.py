@@ -178,9 +178,10 @@ def _call_gemini_script(prompt: str, temperature: float = 0.8) -> dict:
     return json.loads(_strip_json_fences(response.text or "{}"))
 
 
-def _build_base_prompt(topic: Topic, target_words: str = "205 à 240", expand_note: str = "") -> str:
-    return f"""Tu es un scénariste d'élite pour TikTok (niche « Histoire cachée & mystères vérifiés »).
-Écris un script en français naturel, captivant et très rythmé, fidèle aux faits historiques ci-dessous (ne rien inventer).
+def _build_base_prompt(topic: Topic, target_words: str = "195 à 230", expand_note: str = "") -> str:
+    return f"""Tu es un conteur hors pair sur TikTok (niche « Histoire cachée & mystères vérifiés »).
+Imagine que tu es assis face à un ami et que tu lui racontes une histoire vraie absolument dingue qui t'a retourné le cerveau.
+Tout doit rester 100 % fidèle aux faits historiques ci-dessous (ne rien inventer).
 
 SUJET : {topic.title}
 ANGLE : {topic.angle}
@@ -189,16 +190,21 @@ SOURCE WIKIPEDIA VÉRIFIÉE ({topic.wikipedia_title}) :
 
 {expand_note}
 
-EXIGENCES STRICTES :
-1. Durée parlée cible (voix accélérée +8%) : 68 à 82 secondes → total STRICT de **{target_words} mots** répartis sur les scènes.
-2. Accroche choc dans les 3 premières secondes (Scène 1) : commence directement par le fait le plus troublant. INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
-3. Découpage dynamique en **18 à 22 scènes** courtes et précises (idéalement 20 plans, soit environ 1 nouveau visuel toutes les 3 à 3,5 secondes).
-4. Pour chaque scène :
-   - `narration` : texte EXACT lu par la voix off en français (environ 10 à 13 mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji, phrases fluides et percutantes.
+RÈGLES DE NARRATION — STYLE HUMAIN & ÉMOTIONNEL (PRIORITÉ ABSOLUE) :
+- **INTERDICTION TOTALE** du ton encyclopédique, scolaire, froid, documentaire neutre ou robotique (ne jamais écrire comme Wikipédia !).
+- Parle de manière **orale, vivante, spontanée et humaine** : utilise des tournures directes (« Tu imagines la scène ? », « Et là... personne n'y a cru ! », « Sauf que attends... le pire reste à venir. »).
+- **Accroche choc dès la 1re seconde (Scène 1)** : balance immédiatement le détail le plus fou ou le plus dérangeant pour stopper le scroll. INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
+- Utilise des **phrases courtes et rythmées**, des **questions rhétoriques**, des **pauses naturelles avec des points de suspension (`...`)** et une **ponctuation expressive (`!`, `?`)** pour déclencher de vraies intonations émotionnelles dans la voix off.
+
+EXIGENCES TECHNIQUES STRICTES :
+1. Durée parlée cible (débit naturel +4%) : 68 à 82 secondes → total STRICT de **{target_words} mots** répartis sur les scènes.
+2. Découpage dynamique en **18 à 22 scènes** courtes et précises (idéalement 20 plans, soit environ 1 nouveau visuel toutes les 3 à 3,5 secondes).
+3. Pour chaque scène :
+   - `narration` : texte EXACT lu par la voix off en français (environ 9 à 12 mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji. Garde les `...`, `!` et `?` pour l'émotion vocale.
    - `visual_prompt` : prompt descriptif en ANGLAIS pour génération d'image IA Flux, format vertical 9:16. **EXIGE ABSOLUMENT** un rendu photo-réaliste documentaire en incluant exactement : `{PHOTOREALISTIC_STYLE}`. **INTERDICTION TOTALE** du style dessin, cartoon, anime, illustration ou peinture plate.
    - `wikimedia_query` : 2 à 4 mots-clés historiques factuels (ex: lieu, personnage, époque) pour recherche photo fallback sur Wikimedia Commons.
-5. Conclusion mémorable dans la dernière scène avec une phrase qui pousse à réfléchir ou commenter.
-6. Métadonnées TikTok :
+4. Conclusion mémorable dans la dernière scène qui laisse un frisson ou pose une vraie question aux commentaires.
+5. Métadonnées TikTok :
    - `cover_title` : 3 à 6 mots chocs en français (ex: `LE SECRET DE 1912`).
    - `cover_subtitle` : 4 à 8 mots en français qui créent de la curiosité.
    - `tiktok_description` : 2 à 3 phrases accrocheuses en français + une question pour les commentaires.
@@ -221,21 +227,21 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
 
 
 def generate_script(topic: Topic) -> VideoScript:
-    """Generate an 18-22 scene French TikTok script grounded in Wikipedia."""
+    """Generate an 18-22 scene emotional French TikTok script grounded in Wikipedia."""
     logger.info("Rédaction du script Gemini (%s) pour : %s", GEMINI_MODEL, topic.title)
     payload = _call_gemini_script(_build_base_prompt(topic))
     script = _parse_script_payload(payload, topic)
     word_count = _count_words(script.full_narration)
     logger.info("Script initial généré : %d scènes, %d mots.", len(script.scenes), word_count)
 
-    if word_count < 190 or len(script.scenes) < 18:
+    if word_count < 180 or len(script.scenes) < 18:
         logger.info("Script un peu court (%d mots, %d scènes). Demande d'expansion...", word_count, len(script.scenes))
         expand_note = (
             f"ATTENTION : La tentative précédente faisait seulement {word_count} mots et {len(script.scenes)} scènes. "
-            "Cette fois, développe davantage les détails historiques vérifiés, le suspense et les conséquences "
-            "pour atteindre OBLIGATOIREMENT 210 à 245 mots et 18 à 22 scènes courtes."
+            "Cette fois, développe davantage les détails historiques vérifiés, l'émotion et le suspense (en gardant un ton oral et humain !) "
+            "pour atteindre OBLIGATOIREMENT 205 à 240 mots et 18 à 22 scènes courtes."
         )
-        retry_payload = _call_gemini_script(_build_base_prompt(topic, target_words="210 à 245", expand_note=expand_note), temperature=0.75)
+        retry_payload = _call_gemini_script(_build_base_prompt(topic, target_words="205 à 240", expand_note=expand_note), temperature=0.8)
         retry_script = _parse_script_payload(retry_payload, topic)
         retry_words = _count_words(retry_script.full_narration)
         logger.info("Script enrichi : %d scènes, %d mots.", len(retry_script.scenes), retry_words)
@@ -250,10 +256,10 @@ def expand_script_for_duration(script: VideoScript, current_duration: float) -> 
     logger.info("Expansion supplémentaire du script (durée actuelle %.1fs < 62s)...", current_duration)
     expand_note = (
         f"IMPORTANT : La voix off générée à partir du script précédent ne durait que {current_duration:.1f} secondes. "
-        "Allonge le récit avec des détails historiques vérifiés issus du résumé Wikipedia pour atteindre "
-        "STRICTEMENT 235 à 265 mots sur 18 à 22 scènes, afin de dépasser 70 secondes à l'oral."
+        "Allonge le récit avec des détails historiques vérifiés (toujours sur un ton oral, vivant et émotionnel !) "
+        "pour atteindre STRICTEMENT 225 à 255 mots sur 18 à 22 scènes, afin de dépasser 70 secondes à l'oral."
     )
-    payload = _call_gemini_script(_build_base_prompt(script.topic, target_words="235 à 265", expand_note=expand_note), temperature=0.7)
+    payload = _call_gemini_script(_build_base_prompt(script.topic, target_words="225 à 255", expand_note=expand_note), temperature=0.75)
     expanded = _parse_script_payload(payload, script.topic)
     logger.info("Script étendu : %d scènes, %d mots.", len(expanded.scenes), _count_words(expanded.full_narration))
     return expanded
