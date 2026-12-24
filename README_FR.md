@@ -9,7 +9,7 @@ Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Act
 | Sourcing viral mondial | YouTube Data API v3 + Gemini | Détection des Shorts viraux mondiaux (faits insolites, tech, mystères, records, actus virales) triés par vues + déduplication `data/history.json` |
 | Script émotionnel (45–55 s) | `gemini-3.5-flash-lite` | Hook choc dès les 2 premières secondes, ton oral humain, 12–15 scènes, CTA subtil, prompts visuels EN, titre & hashtags optimisés |
 | Voix off & synchronisation | `edge-tts` (`fr-FR-HenriNeural` / fallback `Denise` & `Remy`) | Débit `+5%`, pitch `+2Hz`, capture native `WordBoundary` pour sous-titres ultra-précis (sans Whisper) |
-| Visuels animés & IA | Hybride **Pixabay / Pexels HD Video** (opt. gratuit) + Pollinations AI (`flux`, `1080×2120`) + Wikipedia | Scène 1 IA sur-mesure + vrais clips vidéo HD fluides dès que `PIXABAY_API_KEY` (ou `PEXELS_API_KEY`) est défini (génération ~2 min au lieu de ~12 min) |
+| Visuels animés & IA | Hybride **Coverr / Pixabay / Pexels HD Video** (opt. gratuit) + Pollinations AI (`flux`, `1080×2120`) + Wikipedia | Fonctionne **sans aucune clé stock** (Pollinations AI + 6 mouvements caméra dynamiques + hook punch-in) ; ou vrais clips HD dès que `COVERR_API_KEY` (ou `PIXABAY_API_KEY`/`PEXELS_API_KEY`) est défini |
 | Sound design & montage | `sound_designer.py` (100 % gratuit, zéro droits d'auteur) + FFmpeg + `Montserrat-Black.ttf` | Musique d'ambiance suspense, boom sub-bass à 0 s, whooshes sur chaque transition, impact milieu vidéo, **barre de rétention dorée animée**, Ken Burns, `xfade`, sous-titres `Montserrat-Black`, `-14 LUFS` |
 | Contrôle Qualité | `ffprobe` | Vérifie `1080×1920`, `h264`, `aac`, piste audio valide et durée `>= 40s` |
 | Publication TikTok v2 | Content Posting API v2 | Refresh OAuth automatique (`/v2/oauth/token/`), Direct Post (`/v2/post/publish/video/init/`, `SELF_ONLY` par défaut en Sandbox), fallback automatique brouillon Inbox (`/v2/post/publish/inbox/video/init/`), suivi de statut |
@@ -52,7 +52,8 @@ Dans **Settings → Secrets and variables → Actions** :
 | --- | --- |
 | `GEMINI_API_KEY` | Génération des scripts et sélection éditoriale (`gemini-3.5-flash-lite`) |
 | `YOUTUBE_API_KEY` | Sourcing des tendances virales mondiales (YouTube Data API v3) |
-| `PIXABAY_API_KEY` *(recommandé, gratuit)* | Vrais clips vidéo HD gratuits ([pixabay.com/api/docs](https://pixabay.com/api/docs/) — clé instantanée) — rendu ~5× plus rapide et ultra-vivant |
+| `COVERR_API_KEY` *(optionnel gratuit, sans blocage)* | Vrais clips vidéo HD sans filigrane ([coverr.co/developers](https://coverr.co/developers) — clé instantanée, 50 req/h, sans carte bancaire) |
+| `PIXABAY_API_KEY` *(optionnel gratuit, alternatif)* | Vrais clips vidéo HD gratuits ([pixabay.com/api/docs](https://pixabay.com/api/docs/)) |
 | `PEXELS_API_KEY` *(optionnel gratuit, alternatif)* | Alternative si tu possèdes déjà une clé Pexels (les nouvelles clés sont temporairement en pause) |
 | `POLLINATIONS_API_KEY` *(optionnel)* | Génération d'images instantanée sans limite (sinon cadence auto gratuite : 1 image / 46 s + fallback Wikipedia EN/FR) |
 | `TIKTOK_CLIENT_KEY` | OAuth v2 — identifiant de l'app TikTok |

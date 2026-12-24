@@ -26,7 +26,7 @@ from src.sound_designer import generate_suspense_bed, generate_transition_sfx
 
 logger = logging.getLogger(__name__)
 
-XFADE_TRANSITIONS = ("fade", "smoothleft", "smoothright", "dissolve", "fadeblack")
+XFADE_TRANSITIONS = ("smoothleft", "fade", "smoothright", "wipeleft", "dissolve", "wiperight", "fadeblack")
 
 
 def escape_ffmpeg_filter_path(path: Path) -> str:
@@ -169,16 +169,37 @@ def _mix_and_normalize_audio(
 
 
 def _build_ken_burns_expr(pattern_idx: int, frames: int) -> tuple[str, str, str]:
-    """Return (z_expr, x_expr, y_expr) for smooth, dynamic Ken Burns motion (max 7%)."""
+    """Return (z_expr, x_expr, y_expr) for hook punch-in + 6 varied cinema camera motions."""
     denom = max(1, frames - 1)
-    mode = pattern_idx % 4
+    if pattern_idx == 0:
+        # Scene 1 viral hook: crisp punch-in zoom centered
+        return (f"1+0.11*on/{denom}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)")
+    mode = (pattern_idx - 1) % 6
     if mode == 0:
-        return (f"1+0.07*on/{denom}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)")
+        # Smooth zoom-in
+        return (f"1+0.08*on/{denom}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)")
     if mode == 1:
-        return (f"1.07-0.07*on/{denom}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)")
+        # Smooth zoom-out
+        return (f"1.08-0.08*on/{denom}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)")
     if mode == 2:
-        return ("1.06", f"(iw-iw/zoom)*on/{denom}", "ih/2-(ih/zoom/2)")
-    return ("1.06", f"(iw-iw/zoom)*(1-on/{denom})", "ih/2-(ih/zoom/2)")
+        # Pan left -> right
+        return ("1.07", f"(iw-iw/zoom)*on/{denom}", "ih/2-(ih/zoom/2)")
+    if mode == 3:
+        # Pan right -> left
+        return ("1.07", f"(iw-iw/zoom)*(1-on/{denom})", "ih/2-(ih/zoom/2)")
+    if mode == 4:
+        # Diagonal zoom-in drift
+        return (
+            f"1.02+0.07*on/{denom}",
+            f"(iw-iw/zoom)*(0.2+0.6*on/{denom})",
+            f"(ih-ih/zoom)*(0.3+0.4*on/{denom})",
+        )
+    # Vertical tilt + zoom-out
+    return (
+        f"1.09-0.06*on/{denom}",
+        "iw/2-(iw/zoom/2)",
+        f"(ih-ih/zoom)*(0.7-0.4*on/{denom})",
+    )
 
 
 def build_scene_filter(frames: int, pattern_idx: int) -> str:

@@ -27,6 +27,7 @@ WORK_DIR: Path = BASE_DIR / "work"
 # Secrets / API keys
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
 YOUTUBE_API_KEY: str = os.getenv("YOUTUBE_API_KEY", "").strip()
+COVERR_API_KEY: str = os.getenv("COVERR_API_KEY", "").strip()
 PEXELS_API_KEY: str = os.getenv("PEXELS_API_KEY", "").strip()
 PIXABAY_API_KEY: str = os.getenv("PIXABAY_API_KEY", "").strip()
 POLLINATIONS_API_KEY: str = os.getenv("POLLINATIONS_API_KEY", "").strip()

@@ -1,4 +1,4 @@
-"""Hybrid visual generation (Pixabay/Pexels HD clips, Pollinations AI 1080x2120, Wikimedia fallback) and Velox cover."""
+"""Hybrid visual generation (Coverr/Pixabay/Pexels HD clips, Pollinations AI 1080x2120, Wikimedia fallback) and Velox cover."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from src.config import (
     CHANNEL_NAME,
+    COVERR_API_KEY,
     FONTS_DIR,
     HTTP_HEADERS,
     PEXELS_API_KEY,
@@ -471,6 +472,78 @@ def _search_pixabay_videos(query: str, limit: int = 10) -> list[dict]:
     return results
 
 
+def _search_coverr_videos(query: str, limit: int = 10) -> list[dict]:
+    """Search Coverr API for free, watermark-free HD MP4 stock clips (prioritizing vertical)."""
+    cleaned_query = _clean_pixabay_query(query)
+    if not COVERR_API_KEY or not cleaned_query:
+        return []
+
+    page_size = max(3, min(20, limit))
+
+    def _run_query(q: str) -> list[dict]:
+        try:
+            resp = request_with_retry(
+                "GET",
+                "https://api.coverr.co/videos",
+                params={
+                    "query": q,
+                    "urls": "true",
+                    "filter": "is_premium:false",
+                    "sort": "popular",
+                    "page_size": page_size,
+                },
+                headers={**HTTP_HEADERS, "x-api-key": COVERR_API_KEY},
+                timeout=25,
+                max_attempts=3,
+                label="Coverr Video Search",
+            )
+            if resp.status_code != 200:
+                logger.warning("Coverr API HTTP %d pour '%s'", resp.status_code, q)
+                return []
+            return list(resp.json().get("hits", []) or [])
+        except Exception as exc:
+            # Never log exception strings that might reference request headers/tokens
+            logger.warning("Erreur Coverr Video Search ('%s') : %s", q, type(exc).__name__)
+            return []
+
+    hits = _run_query(cleaned_query)
+    words = cleaned_query.split()
+    if not hits and len(words) > 2:
+        shorter = " ".join(words[:2])
+        logger.debug("Aucun résultat Coverr pour '%s', nouvel essai avec '%s'...", cleaned_query, shorter)
+        hits = _run_query(shorter)
+
+    results: list[dict] = []
+    for hit in hits:
+        if hit.get("is_premium") is True:
+            continue
+        vid_id = str(hit.get("id", "")).strip()
+        duration = float(hit.get("duration", 0) or 0)
+        if not vid_id or duration < 3.0:
+            continue
+        urls = hit.get("urls") or {}
+        url = str(urls.get("mp4_download") or urls.get("mp4") or "").strip()
+        if not url:
+            continue
+        w = int(hit.get("max_width", 0) or 0)
+        h = int(hit.get("max_height", 0) or 0)
+        is_vertical = bool(hit.get("is_vertical", False)) or (h > 0 and h >= w)
+        results.append(
+            {
+                "id": f"coverr:{vid_id}",
+                "provider": "coverr_video",
+                "url": url,
+                "width": w,
+                "height": h,
+                "duration": duration,
+                "is_vertical": is_vertical,
+            }
+        )
+
+    results.sort(key=lambda c: (0 if c["is_vertical"] else 1, -c["height"]))
+    return results
+
+
 def _download_stock_video(video_url: str, output_path: Path, label: str = "Stock Video Download") -> Path | None:
     """Download a stock MP4 clip to output_path and validate minimum size."""
     try:
@@ -502,8 +575,10 @@ def _try_fetch_stock_video(
     mp4_path: Path,
     used_stock_ids: set[str],
 ) -> tuple[Path, dict] | None:
-    """Try Pixabay then Pexels for a unique HD stock MP4 clip matching the scene."""
+    """Try Coverr, Pixabay, then Pexels for a unique HD stock MP4 clip matching the scene."""
     providers: list[tuple[str, object]] = []
+    if COVERR_API_KEY:
+        providers.append(("Coverr", _search_coverr_videos))
     if PIXABAY_API_KEY:
         providers.append(("Pixabay", _search_pixabay_videos))
     if PEXELS_API_KEY:
@@ -532,13 +607,13 @@ def generate_scene_images(
     topic: Topic,
     output_dir: Path,
 ) -> list[Path]:
-    """Generate hybrid scene assets (Pixabay/Pexels HD clips when key is set + 1080x2120 AI PNGs + Wikimedia)."""
+    """Generate hybrid scene assets (Coverr/Pixabay/Pexels HD clips when key is set + 1080x2120 AI PNGs + Wikimedia)."""
     output_dir.mkdir(parents=True, exist_ok=True)
     asset_paths: list[Path] = []
     used_wikimedia_urls: set[str] = set()
     used_stock_ids: set[str] = set()
     base_seed = abs(hash(topic.slug)) % 100_000
-    has_stock_api = bool(PIXABAY_API_KEY or PEXELS_API_KEY)
+    has_stock_api = bool(COVERR_API_KEY or PIXABAY_API_KEY or PEXELS_API_KEY)
 
     for idx, scene in enumerate(scenes):
         png_path = output_dir / f"scene_{scene.index:02d}.png"
@@ -547,7 +622,7 @@ def generate_scene_images(
         stock_query = (getattr(scene, "stock_video_query", "") or scene.wikimedia_query).strip()
         logger.info("Génération visuel scène %d/%d...", scene.index, len(scenes))
 
-        # For scenes 2..N, prefer real HD stock video clips when PIXABAY_API_KEY or PEXELS_API_KEY is configured
+        # For scenes 2..N, prefer real HD stock video clips when Coverr/Pixabay/Pexels key is configured
         if idx >= 1 and has_stock_api:
             fetched = _try_fetch_stock_video(stock_query, scene.wikimedia_query, mp4_path, used_stock_ids)
             if fetched is not None:
