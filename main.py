@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import shutil
 import sys
 from datetime import datetime, timezone
@@ -72,6 +73,39 @@ def _write_description_file(
     )
     output_path.write_text(content, encoding="utf-8")
     return output_path
+
+
+def _append_github_step_summary(
+    video_idx: int,
+    topic: Topic,
+    cover_title: str,
+    description: str,
+    hashtags: list[str],
+    duration_sec: float,
+    publish_note: str,
+) -> None:
+    """Append a 1-click copyable TikTok caption & hashtags block to GitHub Actions Summary."""
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
+    if not summary_path:
+        return
+
+    hashtags_line = " ".join(hashtags)
+    block = (
+        f"### Vidéo #{video_idx} — {topic.title}\n\n"
+        f"- **Catégorie :** {topic.category} · **Durée :** {duration_sec:.1f} s · **Couverture :** `{cover_title}`\n"
+        f"- **Statut :** {publish_note}\n\n"
+        f"**Description + hashtags (prêt à copier) :**\n\n"
+        f"```text\n"
+        f"{description.strip()}\n\n"
+        f"{hashtags_line}\n"
+        f"```\n\n---\n\n"
+    )
+    try:
+        with Path(summary_path).open("a", encoding="utf-8") as fh:
+            fh.write(block)
+        logger.info("Résumé copiable ajouté à GITHUB_STEP_SUMMARY.")
+    except OSError as exc:
+        logger.warning("Impossible d'écrire dans GITHUB_STEP_SUMMARY : %s", exc)
 
 
 def _produce_single_video(
@@ -177,6 +211,15 @@ def _produce_single_video(
         script.hashtags,
         qa.duration,
         pub_status,
+    )
+    _append_github_step_summary(
+        video_idx=video_idx,
+        topic=topic,
+        cover_title=script.cover_title,
+        description=script.tiktok_description,
+        hashtags=script.hashtags,
+        duration_sec=qa.duration,
+        publish_note=pub_status,
     )
 
     return True, mp4_path, f"{qa.duration:.1f}s | {qa.width}x{qa.height} | {qa.file_size_mb:.2f} Mo | {pub_status}"
