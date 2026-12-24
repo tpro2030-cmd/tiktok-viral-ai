@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import logging
+import os
+import shutil
+import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from src.config import (
+    GH_SECRETS_TOKEN,
     TIKTOK_ACCESS_TOKEN,
     TIKTOK_CLIENT_KEY,
     TIKTOK_CLIENT_SECRET,
@@ -72,6 +77,68 @@ def _format_tiktok_error(resp, data: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
+def _mask_ci_secret(value: str) -> None:
+    """Ask GitHub Actions to mask a rotated secret value from all subsequent logs."""
+    if value and os.getenv("GITHUB_ACTIONS", "").lower() == "true":
+        sys.stdout.write(f"::add-mask::{value}\n")
+        sys.stdout.flush()
+
+
+def _persist_rotated_tokens_to_github(new_access: str, new_refresh: str | None) -> bool:
+    """Persist refreshed TikTok OAuth tokens back into GitHub Actions Secrets via gh CLI."""
+    _mask_ci_secret(new_access)
+    if new_refresh:
+        _mask_ci_secret(new_refresh)
+
+    gh_token = (os.getenv("GH_SECRETS_TOKEN", "") or GH_SECRETS_TOKEN).strip()
+    repo = os.getenv("GITHUB_REPOSITORY", "").strip()
+    if not gh_token or not repo:
+        if new_refresh:
+            logger.warning(
+                "GH_SECRETS_TOKEN absent — impossible de sauvegarder automatiquement les tokens TikTok rafraîchis dans GitHub Secrets."
+            )
+        return False
+
+    if shutil.which("gh") is None:
+        logger.warning("CLI 'gh' introuvable — impossible de sauvegarder automatiquement les tokens TikTok rafraîchis.")
+        return False
+
+    env = dict(os.environ)
+    env["GH_TOKEN"] = gh_token
+    updates: list[tuple[str, str]] = [("TIKTOK_ACCESS_TOKEN", new_access)]
+    if new_refresh:
+        updates.append(("TIKTOK_REFRESH_TOKEN", new_refresh))
+
+    all_ok = True
+    for secret_name, secret_val in updates:
+        try:
+            subprocess.run(
+                ["gh", "secret", "set", secret_name, "-R", repo],
+                input=secret_val,
+                text=True,
+                env=env,
+                capture_output=True,
+                timeout=30,
+                check=True,
+            )
+            logger.info("Secret GitHub %s mis à jour automatiquement (rotation OAuth) ✅", secret_name)
+        except subprocess.CalledProcessError as exc:
+            logger.warning(
+                "Échec mise à jour automatique du secret %s (CalledProcessError, exit=%s).",
+                secret_name,
+                exc.returncode,
+            )
+            all_ok = False
+        except OSError as exc:
+            logger.warning(
+                "Échec mise à jour automatique du secret %s (%s).",
+                secret_name,
+                type(exc).__name__,
+            )
+            all_ok = False
+    return all_ok
+
+
 def refresh_access_token(
     client_key: str | None = None,
     client_secret: str | None = None,
@@ -110,10 +177,7 @@ def refresh_access_token(
         expires_in = data.get("expires_in")
         if resp.status_code == 200 and new_access:
             logger.info("Token TikTok rafraîchi avec succès (expires_in=%ss).", expires_in)
-            if new_refresh and new_refresh != refresh_token:
-                logger.info(
-                    "Note : TikTok a renvoyé un nouveau refresh_token (pense à mettre à jour le secret GitHub si rotation activée)."
-                )
+            _persist_rotated_tokens_to_github(new_access, new_refresh or None)
             return new_access, (new_refresh or None)
 
         logger.warning("Échec du rafraîchissement OAuth TikTok : %s", _format_tiktok_error(resp, data))
@@ -489,6 +553,14 @@ def diagnose_tiktok_credentials(publish_id: str = "") -> int:
     ]
     for name, val in status_items:
         logger.info("  Secret %-22s : %s", name, "OK (configuré)" if val else "MANQUANT")
+    gh_secrets_val = (os.getenv("GH_SECRETS_TOKEN", "") or GH_SECRETS_TOKEN).strip()
+    logger.info(
+        "  Secret %-22s : %s",
+        "GH_SECRETS_TOKEN",
+        "OK (rotation auto activée ✅)"
+        if gh_secrets_val
+        else "ABSENT (⚠️ les refresh tokens tournés ne seront pas sauvegardés)",
+    )
 
     for warn in _check_token_format("TIKTOK_ACCESS_TOKEN", TIKTOK_ACCESS_TOKEN, is_access_token=True):
         logger.warning("  ⚠ %s", warn)

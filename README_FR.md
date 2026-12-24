@@ -60,6 +60,7 @@ Dans **Settings → Secrets and variables → Actions** :
 | `TIKTOK_CLIENT_SECRET` | OAuth v2 — secret de l'app TikTok |
 | `TIKTOK_ACCESS_TOKEN` | **User Access Token** OAuth (`act....`, sans `Bearer ` ni guillemets) |
 | `TIKTOK_REFRESH_TOKEN` | **Refresh Token** OAuth (`rft....`) pour renouvellement automatique avant chaque upload |
+| `GH_SECRETS_TOKEN` *(indispensable pour la rotation auto)* | Fine-grained PAT limité à `tiktok-viral-ai` avec **Secrets: Read and write** — sauvegarde automatiquement les nouveaux `TIKTOK_ACCESS_TOKEN` / `TIKTOK_REFRESH_TOKEN` après chaque rafraîchissement (fini les `invalid_grant` !) |
 
 ### Tester tes tokens TikTok en 15 secondes
 Va dans **Actions → Velox — Check TikTok OAuth Secrets → Run workflow** : ce diagnostic vérifie la présence/le format des secrets (sans jamais afficher leur valeur), teste `grant_type=refresh_token` et valide `/v2/user/info/` sans rien publier.
