@@ -32,6 +32,7 @@ class Scene:
     narration: str
     visual_prompt: str
     wikimedia_query: str
+    stock_video_query: str = ""
 
 
 @dataclass
@@ -143,6 +144,7 @@ def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
             else f"Dramatic real-world scene illustrating {topic.title}, {PHOTOREALISTIC_STYLE}"
         )
         wiki_query = str(item.get("wikimedia_query", "") or topic.title).strip()
+        stock_query = str(item.get("stock_video_query", "") or wiki_query).strip()
         if not narration:
             continue
         scenes.append(
@@ -151,6 +153,7 @@ def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
                 narration=narration,
                 visual_prompt=visual_prompt,
                 wikimedia_query=wiki_query,
+                stock_video_query=stock_query,
             )
         )
 
@@ -232,6 +235,7 @@ EXIGENCES TECHNIQUES STRICTES :
    - `narration` : texte EXACT lu par la voix off en français (8 à 12 mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji.
    - `visual_prompt` : prompt en ANGLAIS ultra-détaillé, synchronisé avec la phrase, incluant exactement : `{PHOTOREALISTIC_STYLE}`. INTERDICTION du style dessin, cartoon, anime ou peinture.
    - `wikimedia_query` : 2 à 4 mots-clés factuels en anglais/français pour image fallback.
+   - `stock_video_query` : 2 à 3 mots-clés visuels simples en ANGLAIS pour recherche vidéo verticale HD (ex: `deep ocean dark`, `microchip lab`, `rocket launch night`).
 4. Métadonnées TikTok optimisées :
    - `cover_title` : 2 à 5 mots chocs en français.
    - `cover_subtitle` : 4 à 7 mots intriguants en français.
@@ -246,7 +250,8 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
     {{
       "narration": "...",
       "visual_prompt": "...",
-      "wikimedia_query": "..."
+      "wikimedia_query": "...",
+      "stock_video_query": "..."
     }}
   ],
   "tiktok_description": "...",

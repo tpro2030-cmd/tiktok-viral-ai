@@ -18,6 +18,7 @@ from src.config import (
     CHANNEL_NAME,
     FONTS_DIR,
     HTTP_HEADERS,
+    PEXELS_API_KEY,
     POLLINATIONS_API_KEY,
     POLLINATIONS_FREE_INTERVAL_SEC,
     POLLINATIONS_HEIGHT,
@@ -307,24 +308,148 @@ def _build_atmospheric_fallback(seed: int) -> Image.Image:
     return Image.alpha_composite(base.convert("RGBA"), glow).convert("RGB")
 
 
+def _search_pexels_videos(query: str, limit: int = 8) -> list[dict]:
+    """Search Pexels API for vertical HD MP4 clips suitable for 9:16 TikTok B-roll."""
+    if not PEXELS_API_KEY or not query.strip():
+        return []
+    try:
+        resp = request_with_retry(
+            "GET",
+            "https://api.pexels.com/videos/search",
+            params={
+                "query": query.strip(),
+                "orientation": "portrait",
+                "size": "medium",
+                "per_page": limit,
+            },
+            headers={**HTTP_HEADERS, "Authorization": PEXELS_API_KEY},
+            timeout=25,
+            max_attempts=3,
+            label="Pexels Video Search",
+        )
+        if resp.status_code != 200:
+            logger.warning("Pexels API HTTP %d pour '%s'", resp.status_code, query)
+            return []
+        videos = resp.json().get("videos", [])
+    except Exception as exc:
+        logger.warning("Erreur Pexels Video Search ('%s') : %s", query, exc)
+        return []
+
+    results: list[dict] = []
+    for video in videos:
+        vid_id = str(video.get("id", "")).strip()
+        duration = float(video.get("duration", 0) or 0)
+        if not vid_id or duration < 3.0:
+            continue
+        files = video.get("video_files", []) or []
+        portrait_mp4 = [
+            f for f in files
+            if str(f.get("file_type", "")).lower() == "video/mp4"
+            and int(f.get("height", 0) or 0) >= int(f.get("width", 0) or 0)
+            and 700 <= int(f.get("width", 0) or 0) <= 1440
+            and f.get("link")
+        ]
+        if not portrait_mp4:
+            # Accept any MP4 >= 720px tall as secondary choice
+            portrait_mp4 = [
+                f for f in files
+                if str(f.get("file_type", "")).lower() == "video/mp4"
+                and int(f.get("height", 0) or 0) >= 720
+                and f.get("link")
+            ]
+        if not portrait_mp4:
+            continue
+        best = sorted(portrait_mp4, key=lambda f: abs(int(f.get("width", 1080) or 1080) - TARGET_WIDTH))[0]
+        results.append(
+            {
+                "id": vid_id,
+                "url": str(best["link"]).strip(),
+                "width": int(best.get("width", 0) or 0),
+                "height": int(best.get("height", 0) or 0),
+                "duration": duration,
+            }
+        )
+    return results
+
+
+def _download_pexels_video(video_url: str, output_path: Path) -> Path | None:
+    """Download a Pexels MP4 clip to output_path and validate minimum size."""
+    try:
+        resp = request_with_retry(
+            "GET",
+            video_url,
+            headers=HTTP_HEADERS,
+            timeout=60,
+            max_attempts=2,
+            label="Pexels Video Download",
+        )
+        if resp.status_code != 200 or len(resp.content) < 50_000:
+            return None
+        output_path.write_bytes(resp.content)
+        return output_path
+    except Exception as exc:
+        logger.debug("Téléchargement Pexels échoué (%s) : %s", video_url, exc)
+        return None
+
+
 def generate_scene_images(
     scenes: Sequence[Scene],
     topic: Topic,
     output_dir: Path,
 ) -> list[Path]:
-    """Generate 1080x2120 PNG scene assets (FFmpeg crops the bottom 200px watermark area)."""
+    """Generate hybrid scene assets (.mp4 Pexels HD clips when key is set + 1080x2120 AI PNGs)."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    image_paths: list[Path] = []
+    asset_paths: list[Path] = []
     used_wikimedia_urls: set[str] = set()
+    used_pexels_ids: set[str] = set()
     base_seed = abs(hash(topic.slug)) % 100_000
 
     for idx, scene in enumerate(scenes):
-        target_path = output_dir / f"scene_{scene.index:02d}.png"
+        png_path = output_dir / f"scene_{scene.index:02d}.png"
+        mp4_path = output_dir / f"scene_{scene.index:02d}.mp4"
         seed = base_seed + idx * 37
-        logger.info("Génération visuel scène %d/%d (1080x2120)...", scene.index, len(scenes))
+        stock_query = (getattr(scene, "stock_video_query", "") or scene.wikimedia_query).strip()
+        logger.info("Génération visuel scène %d/%d...", scene.index, len(scenes))
+
+        # For scenes 2..N, prefer real portrait HD video clips when PEXELS_API_KEY is configured
+        if idx >= 1 and PEXELS_API_KEY:
+            candidates = _search_pexels_videos(stock_query)
+            if not candidates and stock_query != scene.wikimedia_query:
+                candidates = _search_pexels_videos(scene.wikimedia_query)
+            for cand in candidates:
+                if cand["id"] in used_pexels_ids:
+                    continue
+                downloaded = _download_pexels_video(cand["url"], mp4_path)
+                if downloaded is not None:
+                    used_pexels_ids.add(cand["id"])
+                    logger.info(
+                        "Scène %d sauvegardée (pexels_video, %dx%d, %.1fs) : %s",
+                        scene.index,
+                        cand["width"],
+                        cand["height"],
+                        cand["duration"],
+                        downloaded.name,
+                    )
+                    asset_paths.append(downloaded)
+                    break
+            if len(asset_paths) == idx + 1:
+                continue
 
         image = _download_pollinations_image(scene.visual_prompt, seed=seed)
         source_used = "pollinations"
+
+        if image is None and idx == 0 and PEXELS_API_KEY:
+            for cand in _search_pexels_videos(stock_query):
+                if cand["id"] in used_pexels_ids:
+                    continue
+                downloaded = _download_pexels_video(cand["url"], mp4_path)
+                if downloaded is not None:
+                    used_pexels_ids.add(cand["id"])
+                    logger.info("Scène %d sauvegardée (pexels_video_hook) : %s", scene.index, downloaded.name)
+                    asset_paths.append(downloaded)
+                    break
+            if len(asset_paths) == idx + 1:
+                continue
 
         if image is None:
             logger.info("Fallback Wikipedia pageimages (EN/FR) pour scène %d (%s)...", scene.index, scene.wikimedia_query)
@@ -369,11 +494,11 @@ def generate_scene_images(
             image = _build_atmospheric_fallback(seed)
             source_used = "atmospheric_fallback"
 
-        image.save(target_path, format="PNG")
-        logger.info("Scène %d sauvegardée (%s, %dx%d) : %s", scene.index, source_used, image.size[0], image.size[1], target_path.name)
-        image_paths.append(target_path)
+        image.save(png_path, format="PNG")
+        logger.info("Scène %d sauvegardée (%s, %dx%d) : %s", scene.index, source_used, image.size[0], image.size[1], png_path.name)
+        asset_paths.append(png_path)
 
-    return image_paths
+    return asset_paths
 
 
 def _wrap_text_lines(
@@ -401,7 +526,11 @@ def generate_cover(
 ) -> Path:
     """Create a crisp 1080x1920 Velox TikTok cover PNG cropped clean of watermarks."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    bg = _crop_top_1920(Image.open(background_image_path))
+    if background_image_path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") and background_image_path.exists():
+        bg = _crop_top_1920(Image.open(background_image_path))
+    else:
+        logger.info("Couverture : asset principal vidéo (%s), utilisation d'un fond atmosphérique sombre.", background_image_path.name)
+        bg = _crop_top_1920(_build_atmospheric_fallback(abs(hash(cover_title)) % 100_000))
     bg = ImageEnhance.Contrast(bg).enhance(1.16)
     bg = ImageEnhance.Brightness(bg).enhance(0.56)
 

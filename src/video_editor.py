@@ -1,4 +1,4 @@
-"""FFmpeg video assembly: 1080x2120->1080x1920 watermark crop, smooth Ken Burns, xfade, ASS, -14 LUFS."""
+"""FFmpeg video assembly: hybrid HD clips/AI images, Ken Burns, xfade, suspense BGM+SFX, progress bar, ASS, -14 LUFS."""
 
 from __future__ import annotations
 
@@ -13,13 +13,16 @@ from src.config import (
     AUDIO_LRA_TARGET,
     AUDIO_LUFS_TARGET,
     AUDIO_TRUE_PEAK,
+    BGM_VOLUME,
     FONTS_DIR,
     POLLINATIONS_HEIGHT,
+    SFX_VOLUME,
     TAIL_PAD_SEC,
     TARGET_FPS,
     TARGET_HEIGHT,
     TARGET_WIDTH,
 )
+from src.sound_designer import generate_suspense_bed, generate_transition_sfx
 
 logger = logging.getLogger(__name__)
 
@@ -66,18 +69,54 @@ def compute_xfade_plan(
     return clip_durations, offsets
 
 
-def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: float = TAIL_PAD_SEC) -> Path:
-    """Normalize narration audio to -14 LUFS using 2-pass loudnorm (with 1-pass fallback)."""
+def _mix_and_normalize_audio(
+    voice_audio: Path,
+    bgm_audio: Path,
+    sfx_audio: Path,
+    output_audio: Path,
+    pad_sec: float = TAIL_PAD_SEC,
+) -> Path:
+    """Mix voice + suspense bed + transition SFX, then normalize to -14 LUFS (2-pass loudnorm)."""
     output_audio.parent.mkdir(parents=True, exist_ok=True)
+    raw_mix_path = output_audio.parent / "premix.wav"
+
+    mix_cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(voice_audio),
+        "-i",
+        str(bgm_audio),
+        "-i",
+        str(sfx_audio),
+        "-filter_complex",
+        (
+            f"[0:a]aresample=48000,apad=pad_dur={pad_sec:.2f},volume=1.0[v];"
+            f"[1:a]aresample=48000,volume={BGM_VOLUME:.3f}[m];"
+            f"[2:a]aresample=48000,volume={SFX_VOLUME:.3f}[s];"
+            f"[v][m][s]amix=inputs=3:duration=first:dropout_transition=2:normalize=0[aout]"
+        ),
+        "-map",
+        "[aout]",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-c:a",
+        "pcm_s16le",
+        str(raw_mix_path),
+    ]
+    logger.info("Mixage audio (voix + musique suspense %.0f%% + SFX %.0f%%)...", BGM_VOLUME * 100, SFX_VOLUME * 100)
+    subprocess.run(mix_cmd, check=True, capture_output=True, text=True)
+
     base_filter = (
         f"loudnorm=I={AUDIO_LUFS_TARGET}:TP={AUDIO_TRUE_PEAK}:LRA={AUDIO_LRA_TARGET}"
     )
-
     measure_cmd = [
         "ffmpeg",
         "-y",
         "-i",
-        str(input_audio),
+        str(raw_mix_path),
         "-af",
         f"{base_filter}:print_format=json",
         "-f",
@@ -104,18 +143,17 @@ def _normalize_audio_loudness(input_audio: Path, output_audio: Path, pad_sec: fl
             f":measured_thresh={measured['input_thresh']}"
             f":offset={measured['target_offset']}"
             f":linear=true"
-            f",apad=pad_dur={pad_sec:.2f}"
         )
         logger.info("Normalisation audio passe 2/2 (application linéaire %.1f LUFS)...", AUDIO_LUFS_TARGET)
     else:
         logger.warning("Mesure loudnorm JSON indisponible ; utilisation du mode 1 passe.")
-        af_filter = f"{base_filter},apad=pad_dur={pad_sec:.2f}"
+        af_filter = base_filter
 
     apply_cmd = [
         "ffmpeg",
         "-y",
         "-i",
-        str(input_audio),
+        str(raw_mix_path),
         "-af",
         af_filter,
         "-ar",
@@ -135,32 +173,12 @@ def _build_ken_burns_expr(pattern_idx: int, frames: int) -> tuple[str, str, str]
     denom = max(1, frames - 1)
     mode = pattern_idx % 4
     if mode == 0:
-        # Smooth zoom in (1.00 -> 1.07)
-        return (
-            f"1+0.07*on/{denom}",
-            "iw/2-(iw/zoom/2)",
-            "ih/2-(ih/zoom/2)",
-        )
+        return (f"1+0.07*on/{denom}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)")
     if mode == 1:
-        # Smooth zoom out (1.07 -> 1.00)
-        return (
-            f"1.07-0.07*on/{denom}",
-            "iw/2-(iw/zoom/2)",
-            "ih/2-(ih/zoom/2)",
-        )
+        return (f"1.07-0.07*on/{denom}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)")
     if mode == 2:
-        # Smooth pan left-to-right at 1.06 zoom
-        return (
-            "1.06",
-            f"(iw-iw/zoom)*on/{denom}",
-            "ih/2-(ih/zoom/2)",
-        )
-    # Smooth pan right-to-left at 1.06 zoom
-    return (
-        "1.06",
-        f"(iw-iw/zoom)*(1-on/{denom})",
-        "ih/2-(ih/zoom/2)",
-    )
+        return ("1.06", f"(iw-iw/zoom)*on/{denom}", "ih/2-(ih/zoom/2)")
+    return ("1.06", f"(iw-iw/zoom)*(1-on/{denom})", "ih/2-(ih/zoom/2)")
 
 
 def build_scene_filter(frames: int, pattern_idx: int) -> str:
@@ -175,34 +193,109 @@ def build_scene_filter(frames: int, pattern_idx: int) -> str:
     )
 
 
-def _render_scene_clip(image_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
-    """Render one 1080x1920 30fps H.264 clip with FFmpeg watermark crop and smooth Ken Burns."""
-    frames = max(2, int(round(duration_sec * TARGET_FPS)))
-    vf = build_scene_filter(frames, pattern_idx)
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-loop",
-        "1",
-        "-i",
-        str(image_path),
-        "-vf",
-        vf,
-        "-t",
-        f"{duration_sec:.4f}",
-        "-r",
-        str(TARGET_FPS),
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "18",
-        "-pix_fmt",
-        "yuv420p",
-        "-an",
-        str(output_clip),
-    ]
+def build_final_filter_parts(
+    clip_count: int,
+    offsets: Sequence[float],
+    eff_t: float,
+    total_dur: float,
+    ass_path: Path,
+    fonts_dir: Path = FONTS_DIR,
+) -> list[str]:
+    """Build the Pass-3 FFmpeg filter_complex graph (xfade + vignette + gold progress bar + ASS)."""
+    parts: list[str] = []
+    for i in range(clip_count):
+        parts.append(f"[{i}:v]settb=AVTB,fps={TARGET_FPS},format=yuv420p[v{i}]")
+
+    prev_label = "v0"
+    for k in range(1, clip_count):
+        out_label = f"xf{k}"
+        transition = XFADE_TRANSITIONS[(k - 1) % len(XFADE_TRANSITIONS)]
+        offset = offsets[k - 1]
+        parts.append(
+            f"[{prev_label}][v{k}]xfade=transition={transition}:duration={eff_t:.4f}:offset={offset:.4f}[{out_label}]"
+        )
+        prev_label = out_label
+
+    safe_dur = max(1.0, total_dur)
+    parts.append(
+        f"[{prev_label}]eq=contrast=1.06:saturation=1.05:brightness=-0.01,vignette=PI/4[graded]"
+    )
+    # Sleek 8px gold (#FFD700) retention progress bar at the top edge
+    parts.append(
+        f"color=c=0xFFD700:s={TARGET_WIDTH}x8:r={TARGET_FPS}:d={safe_dur:.4f},"
+        f"format=rgba,colorchannelmixer=aa=0.9[pbar]"
+    )
+    parts.append(
+        f"[graded][pbar]overlay=x='-w+(w*min(t/{safe_dur:.4f},1))':y=0:shortest=1[withbar]"
+    )
+
+    escaped_ass = escape_ffmpeg_filter_path(ass_path)
+    escaped_fontsdir = escape_ffmpeg_filter_path(fonts_dir)
+    parts.append(
+        f"[withbar]ass=filename='{escaped_ass}':fontsdir='{escaped_fontsdir}'[vout]"
+    )
+    return parts
+
+
+def _render_scene_clip(asset_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
+    """Render one 1080x1920 30fps H.264 clip from either a real MP4 video or a 1080x2120 image."""
+    if asset_path.suffix.lower() == ".mp4":
+        vf = (
+            f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,"
+            f"crop={TARGET_WIDTH}:{TARGET_HEIGHT},"
+            f"setsar=1,fps={TARGET_FPS},format=yuv420p"
+        )
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(asset_path),
+            "-vf",
+            vf,
+            "-t",
+            f"{duration_sec:.4f}",
+            "-r",
+            str(TARGET_FPS),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            str(output_clip),
+        ]
+    else:
+        frames = max(2, int(round(duration_sec * TARGET_FPS)))
+        vf = build_scene_filter(frames, pattern_idx)
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loop",
+            "1",
+            "-i",
+            str(asset_path),
+            "-vf",
+            vf,
+            "-t",
+            f"{duration_sec:.4f}",
+            "-r",
+            str(TARGET_FPS),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            str(output_clip),
+        ]
     subprocess.run(cmd, check=True, capture_output=True, text=True)
     return output_clip
 
@@ -216,57 +309,52 @@ def build_video(
     work_dir: Path,
     transition_sec: float = 0.25,
 ) -> Path:
-    """Assemble scene images, audio, cinema vignette, and Montserrat-Black ASS subtitles into 1080x1920 MP4."""
+    """Assemble hybrid video/image scenes, BGM+SFX mix, progress bar, and ASS into 1080x1920 MP4."""
     if len(scene_images) != len(scene_base_durations):
-        raise ValueError("Le nombre d'images ne correspond pas au nombre de durées.")
+        raise ValueError("Le nombre de scènes ne correspond pas au nombre de durées.")
     if not scene_images:
-        raise ValueError("Aucune image de scène fournie pour le montage.")
+        raise ValueError("Aucun asset de scène fourni pour le montage.")
 
     work_dir.mkdir(parents=True, exist_ok=True)
     output_mp4_path.parent.mkdir(parents=True, exist_ok=True)
 
     padded_durations = list(scene_base_durations)
     padded_durations[-1] = round(padded_durations[-1] + TAIL_PAD_SEC, 4)
+    total_dur = round(sum(padded_durations), 4)
 
-    # Pass 1: Normalize audio to -14 LUFS
-    norm_audio_path = work_dir / "narration_norm.wav"
-    _normalize_audio_loudness(audio_path, norm_audio_path, pad_sec=TAIL_PAD_SEC)
-
-    # Pass 2: Render cropped 1080x1920 Ken Burns clips
     eff_t = min(transition_sec, min(padded_durations) * 0.4) if len(padded_durations) > 1 else 0.0
     clip_durations, offsets = compute_xfade_plan(padded_durations, transition_sec=eff_t)
+
+    # Pass 1: Procedural suspense BGM + synchronized SFX + mix + -14 LUFS normalization
+    bgm_path = work_dir / "bgm_suspense.wav"
+    sfx_path = work_dir / "sfx_transitions.wav"
+    mid_twist = offsets[len(offsets) // 2] if len(offsets) >= 4 else None
+    generate_suspense_bed(total_dur, bgm_path, seed=abs(hash(output_mp4_path.stem)) % 100_000)
+    generate_transition_sfx(total_dur, offsets, sfx_path, mid_twist_time=mid_twist)
+
+    norm_audio_path = work_dir / "master_audio_norm.wav"
+    _mix_and_normalize_audio(audio_path, bgm_path, sfx_path, norm_audio_path, pad_sec=TAIL_PAD_SEC)
+
+    # Pass 2: Render individual 1080x1920 30fps clips (real Pexels MP4 or Ken Burns AI PNG)
     clips_dir = work_dir / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
-
     clip_paths: list[Path] = []
-    for idx, (img_path, dur) in enumerate(zip(scene_images, clip_durations)):
+    for idx, (asset_path, dur) in enumerate(zip(scene_images, clip_durations)):
         clip_path = clips_dir / f"clip_{idx:02d}.mp4"
-        logger.info("Rendu clip Ken Burns %d/%d (%.2fs)...", idx + 1, len(scene_images), dur)
-        _render_scene_clip(img_path, dur, idx, clip_path)
+        kind = "vidéo HD" if asset_path.suffix.lower() == ".mp4" else "Ken Burns"
+        logger.info("Rendu clip %s %d/%d (%.2fs)...", kind, idx + 1, len(scene_images), dur)
+        _render_scene_clip(asset_path, dur, idx, clip_path)
         clip_paths.append(clip_path)
 
-    # Pass 3: xfade + cinema grade + vignette + Montserrat-Black ASS subtitles
-    filter_parts: list[str] = []
-    for i in range(len(clip_paths)):
-        filter_parts.append(f"[{i}:v]settb=AVTB,fps={TARGET_FPS},format=yuv420p[v{i}]")
-
-    prev_label = "v0"
-    for k in range(1, len(clip_paths)):
-        out_label = f"xf{k}"
-        transition = XFADE_TRANSITIONS[(k - 1) % len(XFADE_TRANSITIONS)]
-        offset = offsets[k - 1]
-        filter_parts.append(
-            f"[{prev_label}][v{k}]xfade=transition={transition}:duration={eff_t:.4f}:offset={offset:.4f}[{out_label}]"
-        )
-        prev_label = out_label
-
-    escaped_ass = escape_ffmpeg_filter_path(ass_path)
-    escaped_fontsdir = escape_ffmpeg_filter_path(FONTS_DIR)
-    filter_parts.append(
-        f"[{prev_label}]eq=contrast=1.06:saturation=1.05:brightness=-0.01,vignette=PI/4,"
-        f"ass=filename='{escaped_ass}':fontsdir='{escaped_fontsdir}'[vout]"
+    # Pass 3: xfade + cinema grade + vignette + gold progress bar + Montserrat-Black ASS subtitles
+    filter_parts = build_final_filter_parts(
+        clip_count=len(clip_paths),
+        offsets=offsets,
+        eff_t=eff_t,
+        total_dur=total_dur,
+        ass_path=ass_path,
+        fonts_dir=FONTS_DIR,
     )
-
     filter_script_path = work_dir / "filter_complex.txt"
     filter_script_path.write_text(";\n".join(filter_parts) + "\n", encoding="utf-8")
 
@@ -308,7 +396,7 @@ def build_video(
         ]
     )
 
-    logger.info("Assemblage final FFmpeg (crop 1080x1920 + Ken Burns + xfade + ASS Montserrat-Black + -14 LUFS)...")
+    logger.info("Assemblage final FFmpeg (xfade + BGM/SFX + barre de rétention dorée + ASS Montserrat-Black + -14 LUFS)...")
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         logger.error("Erreur FFmpeg :\n%s", result.stderr[-2500:])

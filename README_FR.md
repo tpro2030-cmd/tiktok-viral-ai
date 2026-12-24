@@ -9,8 +9,8 @@ Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Act
 | Sourcing viral mondial | YouTube Data API v3 + Gemini | Détection des Shorts viraux mondiaux (faits insolites, tech, mystères, records, actus virales) triés par vues + déduplication `data/history.json` |
 | Script émotionnel (45–55 s) | `gemini-3.5-flash-lite` | Hook choc dès les 2 premières secondes, ton oral humain, 12–15 scènes, CTA subtil, prompts visuels EN, titre & hashtags optimisés |
 | Voix off & synchronisation | `edge-tts` (`fr-FR-HenriNeural` / fallback `Denise` & `Remy`) | Débit `+5%`, pitch `+2Hz`, capture native `WordBoundary` pour sous-titres ultra-précis (sans Whisper) |
-| Visuels sans filigrane | Pollinations AI (`flux`, `1080×2120`) + fallback Wikimedia | Génération en `1080×2120` puis crop FFmpeg haut/centre (`1080×1920`) éliminant tout filigrane bas |
-| Montage & sous-titres | FFmpeg + `Montserrat-Black.ttf` | Ken Burns fluide, transitions `xfade`, vignette cinéma `PI/4`, audio `-14 LUFS`, sous-titres 2–3 mots MAJUSCULES (jaune/blanc, contour noir `7`, ombre `4`, zone de sécurité TikTok) |
+| Visuels animés & IA | Hybride **Pexels HD Video** (opt. gratuit) + Pollinations AI (`flux`, `1080×2120`) + Wikipedia | Scène 1 IA sur-mesure + vrais clips vidéo 9:16 fluides dès que `PEXELS_API_KEY` est défini (génération ~2 min au lieu de ~12 min) |
+| Sound design & montage | `sound_designer.py` (100 % gratuit, zéro droits d'auteur) + FFmpeg + `Montserrat-Black.ttf` | Musique d'ambiance suspense, boom sub-bass à 0 s, whooshes sur chaque transition, impact milieu vidéo, **barre de rétention dorée animée**, Ken Burns, `xfade`, sous-titres `Montserrat-Black`, `-14 LUFS` |
 | Contrôle Qualité | `ffprobe` | Vérifie `1080×1920`, `h264`, `aac`, piste audio valide et durée `>= 40s` |
 | Publication TikTok v2 | Content Posting API v2 | Refresh OAuth automatique (`/v2/oauth/token/`), Direct Post (`/v2/post/publish/video/init/`, `SELF_ONLY` par défaut en Sandbox), fallback automatique brouillon Inbox (`/v2/post/publish/inbox/video/init/`), suivi de statut |
 | Résilience | `src/http_retry.py` | Backoff exponentiel + jitter sur 429/5xx/timeouts pour Gemini, YouTube, Pollinations, Wikimedia et TikTok |
@@ -52,6 +52,7 @@ Dans **Settings → Secrets and variables → Actions** :
 | --- | --- |
 | `GEMINI_API_KEY` | Génération des scripts et sélection éditoriale (`gemini-3.5-flash-lite`) |
 | `YOUTUBE_API_KEY` | Sourcing des tendances virales mondiales (YouTube Data API v3) |
+| `PEXELS_API_KEY` *(optionnel gratuit)* | Vrais clips vidéo HD verticaux 9:16 gratuits ([pexels.com/api](https://www.pexels.com/api/)) — rendu ~5× plus rapide et ultra-vivant |
 | `POLLINATIONS_API_KEY` *(optionnel)* | Génération d'images instantanée sans limite (sinon cadence auto gratuite : 1 image / 46 s + fallback Wikipedia EN/FR) |
 | `TIKTOK_CLIENT_KEY` | OAuth v2 — identifiant de l'app TikTok |
 | `TIKTOK_CLIENT_SECRET` | OAuth v2 — secret de l'app TikTok |

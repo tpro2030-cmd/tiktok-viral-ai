@@ -27,6 +27,7 @@ WORK_DIR: Path = BASE_DIR / "work"
 # Secrets / API keys
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
 YOUTUBE_API_KEY: str = os.getenv("YOUTUBE_API_KEY", "").strip()
+PEXELS_API_KEY: str = os.getenv("PEXELS_API_KEY", "").strip()
 POLLINATIONS_API_KEY: str = os.getenv("POLLINATIONS_API_KEY", "").strip()
 POLLINATIONS_FREE_INTERVAL_SEC: float = 46.0
 TIKTOK_CLIENT_KEY: str = os.getenv("TIKTOK_CLIENT_KEY", "").strip()
@@ -54,6 +55,8 @@ AUDIO_LUFS_TARGET: float = -14.0
 AUDIO_TRUE_PEAK: float = -1.5
 AUDIO_LRA_TARGET: float = 11.0
 TAIL_PAD_SEC: float = 0.5
+BGM_VOLUME: float = 0.14
+SFX_VOLUME: float = 0.24
 
 # Text-to-Speech (edge-tts with native WordBoundary timestamps)
 TTS_VOICE: str = os.getenv("TTS_VOICE", "fr-FR-HenriNeural").strip() or "fr-FR-HenriNeural"
