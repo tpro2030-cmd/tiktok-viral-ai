@@ -26,18 +26,20 @@ tiktok-viral-ai/
 │   └── fonts/
 │       └── Montserrat-Black.ttf # Police embarquée (utilisée via fontsdir)
 ├── data/
-│   └── history.json             # Historique anti-doublon (slug + youtube_video_id)
+│   ├── history.json             # Historique anti-doublon (slug + youtube_video_id)
+│   └── analytics.json           # Stats TikTok Display API & historique quotidien
 ├── src/
 │   ├── config.py                # Configuration & secrets Velox
 │   ├── http_retry.py            # Retry exponentiel centralisé (429/5xx/timeout)
+│   ├── analytics_engine.py      # Synchro Display API + auto-optimisation Gemini + bilan soir
 │   ├── topic_selector.py        # Sourcing YouTube viral mondial + déduplication
-│   ├── scriptwriter.py          # Script émotionnel 45–55s (gemini-3.5-flash-lite)
+│   ├── scriptwriter.py          # Script émotionnel + Story Quiz (gemini-3.5-flash-lite)
 │   ├── tts_engine.py            # edge-tts + timestamps WordBoundary natifs
-│   ├── visual_engine.py         # Visuels 1080×2120 + fallback Wikimedia + couverture VELOX
+│   ├── visual_engine.py         # Visuels 1080×2120 + couverture VELOX + carte Story Quiz
 │   ├── subtitle_engine.py       # Sous-titres .ass Montserrat-Black jaune/blanc
 │   ├── video_editor.py          # Crop FFmpeg 1080×1920, Ken Burns, xfade, ASS, -14 LUFS
 │   ├── qa_checker.py            # Validation ffprobe (1080×1920, H.264/AAC)
-│   ├── notifier.py              # Push téléphone ntfy (description + hashtags prêts à copier)
+│   ├── notifier.py              # Push téléphone ntfy (caption, carte Story, bilan stats)
 │   └── publisher.py             # OAuth refresh + Direct Post + Inbox Draft fallback
 ├── main.py                      # Orchestrateur principal Velox
 ├── requirements.txt             # Dépendances légères (sans Whisper)

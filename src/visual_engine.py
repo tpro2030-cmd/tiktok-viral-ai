@@ -905,3 +905,193 @@ def generate_cover(
     canvas.convert("RGB").save(output_path, format="PNG")
     logger.info("Couverture Velox générée : %s (%dx%d)", output_path.name, TARGET_WIDTH, TARGET_HEIGHT)
     return output_path
+
+
+def _strip_non_latin(text: str) -> str:
+    """Keep printable ASCII + French accented Latin chars so Montserrat-Black never renders missing glyphs."""
+    cleaned = re.sub(r"[^\x20-\x7e\u00c0-\u024f\u2019'\-?!.,:%()/&+]", " ", text or "")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def generate_story_card(
+    background_image_path: Path,
+    category: str,
+    cover_title: str,
+    story_question: str,
+    option_a: str,
+    option_b: str,
+    output_path: Path,
+) -> Path:
+    """Create a 1080x1920 Velox interactive Story Quiz JPEG ready for TikTok Story."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if (
+        background_image_path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+        and background_image_path.exists()
+    ):
+        bg = _crop_top_1920(Image.open(background_image_path))
+    else:
+        bg = _crop_top_1920(_build_atmospheric_fallback(abs(hash(cover_title or story_question)) % 100_000))
+
+    bg = ImageEnhance.Contrast(bg).enhance(1.15)
+    bg = ImageEnhance.Brightness(bg).enhance(0.48)
+
+    overlay = Image.new("RGBA", (TARGET_WIDTH, TARGET_HEIGHT), (0, 0, 0, 0))
+    odraw = ImageDraw.Draw(overlay)
+    for y in range(TARGET_HEIGHT):
+        t = y / float(TARGET_HEIGHT - 1)
+        if 0.16 <= t <= 0.78:
+            alpha = 158
+        elif t < 0.16:
+            alpha = int(125 + (33 * (t / 0.16)))
+        else:
+            alpha = int(158 + (68 * ((t - 0.78) / 0.22)))
+        odraw.line([(0, y), (TARGET_WIDTH, y)], fill=(6, 8, 14, alpha))
+
+    canvas = Image.alpha_composite(bg.convert("RGBA"), overlay)
+    draw = ImageDraw.Draw(canvas)
+
+    gold = (255, 215, 0, 255)
+    white = (255, 255, 255, 255)
+    black = (0, 0, 0, 255)
+    dark_card = (14, 18, 28, 224)
+
+    # Top gold pill badge
+    badge_font = _load_bold_font(38)
+    badge_text = "SONDAGE VELOX"
+    b_box = draw.textbbox((0, 0), badge_text, font=badge_font)
+    b_w = b_box[2] - b_box[0]
+    b_h = b_box[3] - b_box[1]
+    pad_x, pad_y = 42, 18
+    px0 = (TARGET_WIDTH - b_w) // 2 - pad_x
+    py0 = 300
+    px1 = (TARGET_WIDTH + b_w) // 2 + pad_x
+    py1 = py0 + b_h + pad_y * 2
+    draw.rounded_rectangle((px0, py0, px1, py1), radius=30, fill=gold)
+    draw.text(
+        ((TARGET_WIDTH - b_w) // 2, py0 + pad_y - b_box[1]),
+        badge_text,
+        font=badge_font,
+        fill=(10, 12, 16, 255),
+    )
+
+    # Category subtitle
+    cat_text = _strip_non_latin(category).upper()
+    if cat_text:
+        cat_font = _load_bold_font(30)
+        c_box = draw.textbbox((0, 0), cat_text, font=cat_font)
+        c_w = c_box[2] - c_box[0]
+        draw.text(
+            ((TARGET_WIDTH - c_w) // 2, py1 + 26 - c_box[1]),
+            cat_text,
+            font=cat_font,
+            fill=(208, 214, 226, 255),
+        )
+
+    # Main question
+    question_clean = (
+        _strip_non_latin(story_question)
+        or f"Tu connaissais ce secret : {_strip_non_latin(cover_title)} ?"
+    ).upper()
+    q_font = _load_bold_font(74)
+    max_q_width = TARGET_WIDTH - 180
+    q_lines = _wrap_text_lines(draw, question_clean, q_font, max_q_width, approx_chars=18)
+    if len(q_lines) > 4:
+        q_font = _load_bold_font(60)
+        q_lines = _wrap_text_lines(draw, question_clean, q_font, max_q_width, approx_chars=22)[:5]
+
+    q_line_heights = [
+        draw.textbbox((0, 0), line, font=q_font, stroke_width=7)[3]
+        - draw.textbbox((0, 0), line, font=q_font, stroke_width=7)[1]
+        for line in q_lines
+    ]
+    total_q_h = sum(q_line_heights) + max(0, len(q_lines) - 1) * 20
+    q_zone_top, q_zone_bottom = 470, 920
+    y_cursor = q_zone_top + max(0, (q_zone_bottom - q_zone_top - total_q_h) // 2)
+    for idx, line in enumerate(q_lines):
+        bbox = draw.textbbox((0, 0), line, font=q_font, stroke_width=7)
+        lw = bbox[2] - bbox[0]
+        draw.text(
+            ((TARGET_WIDTH - lw) // 2, y_cursor - bbox[1]),
+            line,
+            font=q_font,
+            fill=white,
+            stroke_width=7,
+            stroke_fill=black,
+        )
+        y_cursor += q_line_heights[idx] + 20
+
+    # Option cards A & B
+    opt_a = (_strip_non_latin(option_a) or "OUI, JE SAVAIS").upper()[:28]
+    opt_b = (_strip_non_latin(option_b) or "NON, CHOQUE").upper()[:28]
+    card_x0, card_x1 = 110, TARGET_WIDTH - 110
+    card_h = 130
+    opt_font = _load_bold_font(44)
+    letter_font = _load_bold_font(46)
+
+    for idx, (letter, opt_text) in enumerate((("A", opt_a), ("B", opt_b))):
+        cy0 = 980 + idx * 165
+        cy1 = cy0 + card_h
+        draw.rounded_rectangle((card_x0, cy0, card_x1, cy1), radius=28, fill=dark_card, outline=gold, width=4)
+
+        # Gold letter badge
+        lx0, ly0, lx1, ly1 = card_x0 + 26, cy0 + 25, card_x0 + 106, cy1 - 25
+        draw.rounded_rectangle((lx0, ly0, lx1, ly1), radius=20, fill=gold)
+        lt_box = draw.textbbox((0, 0), letter, font=letter_font)
+        lt_w = lt_box[2] - lt_box[0]
+        lt_h = lt_box[3] - lt_box[1]
+        draw.text(
+            ((lx0 + lx1 - lt_w) // 2, (ly0 + ly1 - lt_h) // 2 - lt_box[1]),
+            letter,
+            font=letter_font,
+            fill=(10, 12, 16, 255),
+        )
+
+        # Option label
+        use_font = opt_font
+        max_opt_w = card_x1 - (lx1 + 56)
+        ob = draw.textbbox((0, 0), opt_text, font=use_font)
+        if (ob[2] - ob[0]) > max_opt_w:
+            use_font = _load_bold_font(34)
+            ob = draw.textbbox((0, 0), opt_text, font=use_font)
+        oh = ob[3] - ob[1]
+        draw.text(
+            (lx1 + 30, (cy0 + cy1 - oh) // 2 - ob[1]),
+            opt_text,
+            font=use_font,
+            fill=white,
+        )
+
+    # Bottom CTA pill (above TikTok Story reply box)
+    cta_font = _load_bold_font(34)
+    cta_text = "REPONSE DANS LA DERNIERE VIDEO"
+    cb = draw.textbbox((0, 0), cta_text, font=cta_font)
+    cw, ch = cb[2] - cb[0], cb[3] - cb[1]
+    cta_x0 = (TARGET_WIDTH - cw) // 2 - 42
+    cta_y0 = 1420
+    cta_x1 = (TARGET_WIDTH + cw) // 2 + 42
+    cta_y1 = cta_y0 + ch + 38
+    draw.rounded_rectangle((cta_x0, cta_y0, cta_x1, cta_y1), radius=30, fill=gold)
+    draw.text(
+        ((TARGET_WIDTH - cw) // 2, cta_y0 + 19 - cb[1]),
+        cta_text,
+        font=cta_font,
+        fill=(10, 12, 16, 255),
+    )
+
+    handle_font = _load_bold_font(30)
+    handle_text = "@VELOX.FR  -  DIS TON CHOIX EN REPONSE"
+    hb = draw.textbbox((0, 0), handle_text, font=handle_font)
+    hw = hb[2] - hb[0]
+    draw.text(
+        ((TARGET_WIDTH - hw) // 2, cta_y1 + 26 - hb[1]),
+        handle_text,
+        font=handle_font,
+        fill=(235, 238, 246, 255),
+    )
+
+    draw.rectangle((28, 28, TARGET_WIDTH - 28, TARGET_HEIGHT - 28), outline=(255, 215, 0, 110), width=3)
+
+    canvas.convert("RGB").save(output_path, format="JPEG", quality=90, optimize=True)
+    logger.info("Carte Story Velox générée : %s (%dx%d)", output_path.name, TARGET_WIDTH, TARGET_HEIGHT)
+    return output_path
+

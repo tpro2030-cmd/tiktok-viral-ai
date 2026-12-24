@@ -39,6 +39,9 @@ VALID_PRIVACY_LEVELS = frozenset(
 )
 TERMINAL_STATUSES = frozenset({"PUBLISH_COMPLETE", "SEND_TO_USER_INBOX", "FAILED"})
 
+_CACHED_ACCESS_TOKEN: str = ""
+_CACHED_TOKEN_REFRESHED: bool = False
+
 
 @dataclass
 class PublishResult:
@@ -177,6 +180,9 @@ def refresh_access_token(
         new_refresh = str(data.get("refresh_token", "")).strip()
         expires_in = data.get("expires_in")
         if resp.status_code == 200 and new_access:
+            global _CACHED_ACCESS_TOKEN, _CACHED_TOKEN_REFRESHED
+            _CACHED_ACCESS_TOKEN = new_access
+            _CACHED_TOKEN_REFRESHED = True
             logger.info("Token TikTok rafraîchi avec succès (expires_in=%ss).", expires_in)
             _persist_rotated_tokens_to_github(new_access, new_refresh or None)
             return new_access, (new_refresh or None)
@@ -186,6 +192,19 @@ def refresh_access_token(
     except Exception as exc:
         logger.warning("Exception lors du rafraîchissement OAuth TikTok : %s", exc)
         return None, None
+
+
+def get_active_access_token(force_refresh: bool = False) -> tuple[str, bool]:
+    """Return (access_token, was_refreshed), refreshing OAuth at most once per process."""
+    global _CACHED_ACCESS_TOKEN, _CACHED_TOKEN_REFRESHED
+    if _CACHED_ACCESS_TOKEN and not force_refresh:
+        return _CACHED_ACCESS_TOKEN, _CACHED_TOKEN_REFRESHED
+    refreshed_access, _new_refresh = refresh_access_token()
+    if refreshed_access:
+        _CACHED_ACCESS_TOKEN = refreshed_access
+        _CACHED_TOKEN_REFRESHED = True
+        return _CACHED_ACCESS_TOKEN, True
+    return TIKTOK_ACCESS_TOKEN, False
 
 
 def compute_chunk_plan(video_size: int) -> tuple[int, int, list[tuple[int, int]]]:
@@ -409,10 +428,8 @@ def publish_video(
         logger.error(msg)
         return PublishResult(published=False, skipped=False, mode="failed", message=msg)
 
-    # 1. Mandatory OAuth token refresh attempt before uploading
-    refreshed_access, _new_refresh = refresh_access_token()
-    access_token = refreshed_access or TIKTOK_ACCESS_TOKEN
-    token_refreshed = refreshed_access is not None
+    # 1. Reuse in-process OAuth token (refreshed at most once per run to avoid double rotation)
+    access_token, token_refreshed = get_active_access_token()
 
     if not access_token:
         msg = (

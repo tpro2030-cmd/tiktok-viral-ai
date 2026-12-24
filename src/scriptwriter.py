@@ -46,6 +46,9 @@ class VideoScript:
     full_narration: str
     tiktok_description: str
     hashtags: list[str]
+    story_question: str = ""
+    story_option_a: str = ""
+    story_option_b: str = ""
 
 
 def _strip_json_fences(raw_text: str) -> str:
@@ -176,6 +179,23 @@ def _parse_script_payload(
         payload.get("tiktok_description", f"{topic.title}. Tu en penses quoi ?")
     ).strip()
     hashtags = _normalize_hashtags(payload.get("hashtags", []) if isinstance(payload.get("hashtags"), list) else [])
+    if hashtags and tiktok_description:
+        tag_set = {t.lower() for t in hashtags}
+        desc_tokens = tiktok_description.split()
+        while desc_tokens and desc_tokens[-1].startswith("#") and desc_tokens[-1].lower() in tag_set:
+            desc_tokens.pop()
+        tiktok_description = " ".join(desc_tokens).strip() or tiktok_description
+
+    raw_quiz = payload.get("story_quiz") if isinstance(payload.get("story_quiz"), dict) else {}
+    story_question = _clean_narration(str(raw_quiz.get("question", "") or "")).strip()[:75]
+    story_option_a = _clean_narration(str(raw_quiz.get("option_a", "") or "")).strip()[:28]
+    story_option_b = _clean_narration(str(raw_quiz.get("option_b", "") or "")).strip()[:28]
+    if not story_question:
+        story_question = f"Tu connaissais ce secret : {cover_title} ?"[:75]
+    if not story_option_a:
+        story_option_a = "OUI, JE SAVAIS"
+    if not story_option_b:
+        story_option_b = "NON, CHOQUE"
 
     return VideoScript(
         topic=topic,
@@ -185,6 +205,9 @@ def _parse_script_payload(
         full_narration=full_narration,
         tiktok_description=tiktok_description,
         hashtags=hashtags,
+        story_question=story_question,
+        story_option_a=story_option_a,
+        story_option_b=story_option_b,
     )
 
 
@@ -222,6 +245,7 @@ def _build_base_prompt(
     target_words: str | None = None,
     expand_note: str = "",
     video_format: str = "long",
+    optimization_block: str = "",
 ) -> str:
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     words_label = target_words or f"{profile['min_words']} à {profile['max_words']}"
@@ -230,6 +254,7 @@ def _build_base_prompt(
     min_sc = int(profile["min_scenes"])
     max_sc = int(profile["max_scenes"])
     format_tag = "format court ultra-nerveux" if video_format == "short" else "format monétisable TikTok > 1 minute"
+    opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
     return f"""Tu es le scénariste viral de la chaîne TikTok faceless « {CHANNEL_NAME} ».
 Raconte ce fait viral en français naturel, percutant et émotionnel, comme si tu confiais une info hallucinante à un ami.
 Reste 100 % fidèle aux faits ci-dessous (ne rien inventer).
@@ -239,7 +264,7 @@ SUJET : {topic.title}
 ANGLE : {topic.angle}
 FAITS SOURCE :
 {topic.context_facts}
-
+{opt_section}
 {expand_note}
 
 RÈGLES DE NARRATION & RÉTENTION VIRALE (PRIORITÉ ABSOLUE) :
@@ -260,8 +285,12 @@ EXIGENCES TECHNIQUES STRICTES :
 4. Métadonnées TikTok optimisées :
    - `cover_title` : **2 à 4 mots chocs ultra-courts (max 24 caractères)** en français, conçus pour ressortir immédiatement en miniature sur la grille TikTok (ex: `LE SECRET DU REGARD`, `PIÈGE MENTAL CACHÉ`, `ARRÊTÉ PAR UN OISEAU`).
    - `cover_subtitle` : 4 à 7 mots intriguants en français.
-   - `tiktok_description` : 1 à 2 phrases virales + question qui déclenche les commentaires.
+   - `tiktok_description` : 1 à 2 phrases virales + question qui déclenche les commentaires (ne mets PAS de hashtags ici).
    - `hashtags` : 6 à 9 hashtags français pertinents commençant par `#` (inclure `#velox`).
+5. Story interactive TikTok (`story_quiz`, zéro emoji) :
+   - `question` : question courte, clivante ou intrigante liée à la vidéo (max 65 caractères, en français).
+   - `option_a` : choix A court et percutant (max 22 caractères).
+   - `option_b` : choix B court et percutant (max 22 caractères).
 
 Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
 {{
@@ -276,7 +305,12 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
     }}
   ],
   "tiktok_description": "...",
-  "hashtags": ["#velox", "#insolite", "#viral"]
+  "hashtags": ["#velox", "#insolite", "#viral"],
+  "story_quiz": {{
+    "question": "...",
+    "option_a": "...",
+    "option_b": "..."
+  }}
 }}"""
 
 
@@ -308,7 +342,11 @@ def _request_parsed_script(
     )
 
 
-def generate_script(topic: Topic, video_format: str = "long") -> VideoScript:
+def generate_script(
+    topic: Topic,
+    video_format: str = "long",
+    optimization_block: str = "",
+) -> VideoScript:
     """Generate a punchy emotional French TikTok script calibrated for 'short' (35-42s) or 'long' (61-65s)."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     min_sc = int(profile["min_scenes"])
@@ -321,7 +359,7 @@ def generate_script(topic: Topic, video_format: str = "long") -> VideoScript:
 
     logger.info("Rédaction du script Velox (%s | %s) : %s", GEMINI_MODEL, profile["label"], topic.title)
     script = _request_parsed_script(
-        _build_base_prompt(topic, video_format=video_format),
+        _build_base_prompt(topic, video_format=video_format, optimization_block=optimization_block),
         topic,
         max_scenes=max_sc,
         min_target_scenes=min_sc,
@@ -337,7 +375,13 @@ def generate_script(topic: Topic, video_format: str = "long") -> VideoScript:
             f"et un total de {min_w} à {max_w} mots pour tenir entre {dur_min} et {dur_max} secondes."
         )
         retry_script = _request_parsed_script(
-            _build_base_prompt(topic, target_words=f"{min_w} à {max_w}", expand_note=expand_note, video_format=video_format),
+            _build_base_prompt(
+                topic,
+                target_words=f"{min_w} à {max_w}",
+                expand_note=expand_note,
+                video_format=video_format,
+                optimization_block=optimization_block,
+            ),
             topic,
             temperature=0.75,
             max_scenes=max_sc,
@@ -361,6 +405,7 @@ def expand_script_for_duration(
     script: VideoScript,
     current_duration: float,
     video_format: str = "long",
+    optimization_block: str = "",
 ) -> VideoScript:
     """Expand script if synthesized voice-over falls below the active profile floor."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -383,7 +428,13 @@ def expand_script_for_duration(
         f"{low_w} à {high_w} mots sur {min_sc} à {max_sc} scènes (objectif final : {dur_min + 1} à {dur_max - 1} secondes)."
     )
     expanded = _request_parsed_script(
-        _build_base_prompt(script.topic, target_words=f"{low_w} à {high_w}", expand_note=expand_note, video_format=video_format),
+        _build_base_prompt(
+            script.topic,
+            target_words=f"{low_w} à {high_w}",
+            expand_note=expand_note,
+            video_format=video_format,
+            optimization_block=optimization_block,
+        ),
         script.topic,
         temperature=0.75,
         max_scenes=max_sc,
@@ -397,6 +448,7 @@ def trim_script_for_duration(
     script: VideoScript,
     current_duration: float,
     video_format: str = "long",
+    optimization_block: str = "",
 ) -> VideoScript:
     """Tighten script slightly if synthesized voice-over exceeds the active profile ceiling."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -419,7 +471,13 @@ def trim_script_for_duration(
         f"pour atteindre STRICTEMENT {low_w} à {high_w} mots sur {min_sc} à {max_sc} scènes (objectif final : {dur_min} à {dur_max - 1} secondes)."
     )
     trimmed = _request_parsed_script(
-        _build_base_prompt(script.topic, target_words=f"{low_w} à {high_w}", expand_note=trim_note, video_format=video_format),
+        _build_base_prompt(
+            script.topic,
+            target_words=f"{low_w} à {high_w}",
+            expand_note=trim_note,
+            video_format=video_format,
+            optimization_block=optimization_block,
+        ),
         script.topic,
         temperature=0.7,
         max_scenes=max_sc,

@@ -10,7 +10,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from src.analytics_engine import (
+    build_optimization_brief,
+    format_daily_digest,
+    save_analytics,
+    sync_tiktok_analytics,
+)
 from src.config import (
+    ANALYTICS_FILE,
     CHANNEL_NAME,
     DURATION_PROFILES,
     GEMINI_API_KEY,
@@ -24,7 +31,11 @@ from src.config import (
     WORK_DIR,
     resolve_video_format,
 )
-from src.notifier import send_caption_notification
+from src.notifier import (
+    send_analytics_digest,
+    send_caption_notification,
+    send_story_image_notification,
+)
 from src.publisher import publish_video
 from src.qa_checker import check_video
 from src.scriptwriter import expand_script_for_duration, generate_script, trim_script_for_duration
@@ -32,7 +43,7 @@ from src.subtitle_engine import generate_ass_subtitles
 from src.topic_selector import Topic, load_history, record_topic, select_topics
 from src.tts_engine import allocate_scene_durations, synthesize_voiceover
 from src.video_editor import build_video
-from src.visual_engine import generate_cover, generate_scene_images
+from src.visual_engine import generate_cover, generate_scene_images, generate_story_card
 
 logging.basicConfig(
     level=logging.INFO,
@@ -114,6 +125,14 @@ def _append_github_step_summary(
         logger.warning("Impossible d'écrire dans GITHUB_STEP_SUMMARY : %s", exc)
 
 
+def _pick_image_background(scene_assets: list[Path]) -> Path:
+    """Return the first still image asset for cover/story backgrounds, or the first asset as fallback."""
+    for path in scene_assets:
+        if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") and path.exists():
+            return path
+    return scene_assets[0]
+
+
 def _produce_single_video(
     topic: Topic,
     video_idx: int,
@@ -122,6 +141,7 @@ def _produce_single_video(
     skip_publish: bool,
     privacy_level: str,
     video_format: str = "long",
+    optimization_block: str = "",
 ) -> tuple[bool, Path | None, str]:
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     prefix = f"velox_{date_tag}_{video_idx:02d}_{topic.slug[:40]}"
@@ -142,7 +162,7 @@ def _produce_single_video(
     logger.info("=" * 72)
 
     # 1. Scriptwriting (gemini-3.5-flash-lite, short 35-42s or long 61-65s profile)
-    script = generate_script(topic, video_format=video_format)
+    script = generate_script(topic, video_format=video_format, optimization_block=optimization_block)
 
     # 2. Expressive French TTS + native WordBoundary timestamps (edge-tts)
     audio_path = job_work_dir / "narration.mp3"
@@ -159,7 +179,12 @@ def _produce_single_video(
 
     # Keep strictly inside the active format window
     if audio_duration < float(profile["expand_trigger_sec"]):
-        script = expand_script_for_duration(script, audio_duration, video_format=video_format)
+        script = expand_script_for_duration(
+            script,
+            audio_duration,
+            video_format=video_format,
+            optimization_block=optimization_block,
+        )
         audio_duration, word_timings = synthesize_voiceover(
             script.full_narration,
             audio_path,
@@ -168,7 +193,12 @@ def _produce_single_video(
             target_pacing_sec=tts_target,
         )
     elif audio_duration > float(profile["trim_trigger_sec"]):
-        script = trim_script_for_duration(script, audio_duration, video_format=video_format)
+        script = trim_script_for_duration(
+            script,
+            audio_duration,
+            video_format=video_format,
+            optimization_block=optimization_block,
+        )
         audio_duration, word_timings = synthesize_voiceover(
             script.full_narration,
             audio_path,
@@ -188,16 +218,30 @@ def _produce_single_video(
             video_format,
         )
 
-    # 3. Watermark-free 1080x2120 visuals (Coverr HD priority + Pollinations AI fallback) & Velox cover
+    # 3. Watermark-free 1080x2120 visuals (Coverr HD priority + Pollinations AI fallback), cover & Story Quiz
     scenes_dir = job_work_dir / "scenes"
     scene_images = generate_scene_images(script.scenes, topic, scenes_dir)
+    bg_img = _pick_image_background(scene_images)
     cover_path = OUTPUT_DIR / f"{prefix}_cover.png"
     generate_cover(
-        background_image_path=scene_images[0],
+        background_image_path=bg_img,
         cover_title=script.cover_title,
         cover_subtitle=script.cover_subtitle,
         output_path=cover_path,
     )
+    story_path = OUTPUT_DIR / f"{prefix}_story.jpg"
+    try:
+        generate_story_card(
+            background_image_path=bg_img,
+            category=topic.category,
+            cover_title=script.cover_title,
+            story_question=script.story_question,
+            option_a=script.story_option_a,
+            option_b=script.story_option_b,
+            output_path=story_path,
+        )
+    except Exception as exc:
+        logger.warning("Impossible de générer la carte Story (%s).", type(exc).__name__)
 
     # 4. Dynamic Montserrat-Black ASS subtitles + frame-0 thumbnail title + follow CTA banner
     ass_path = job_work_dir / "subtitles.ass"
@@ -286,6 +330,12 @@ def _produce_single_video(
         duration_sec=qa.duration,
         publish_note=pub_status,
     )
+    if story_path.exists():
+        send_story_image_notification(
+            image_path=story_path,
+            cover_title=script.cover_title,
+            story_question=script.story_question,
+        )
 
     return True, mp4_path, f"{qa.duration:.1f}s | {qa.width}x{qa.height} | {qa.file_size_mb:.2f} Mo | {pub_status}"
 
@@ -343,8 +393,14 @@ def main() -> int:
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+    # 0. TikTok Display API analytics sync & AI auto-optimization brief (graceful if scopes pending)
+    analytics_data = sync_tiktok_analytics(ANALYTICS_FILE, HISTORY_FILE)
+    opt_brief = build_optimization_brief(ANALYTICS_FILE)
+    if opt_brief.get("has_data"):
+        logger.info("Auto-optimisation Velox active : %s", opt_brief.get("summary_line", ""))
+
     # Global viral topic sourcing + deduplication
-    topics = select_topics(count=target_count, history_path=HISTORY_FILE)
+    topics = select_topics(count=target_count, history_path=HISTORY_FILE, optimization_brief=opt_brief)
     history = load_history(HISTORY_FILE)
 
     summary: list[tuple[int, str, bool, str]] = []
@@ -359,6 +415,7 @@ def main() -> int:
                 skip_publish=args.skip_publish,
                 privacy_level=privacy_level,
                 video_format=active_format,
+                optimization_block=str(opt_brief.get("prompt_block", "") or ""),
             )
             summary.append((idx, topic.title, ok, note))
             if ok:
@@ -366,6 +423,14 @@ def main() -> int:
         except Exception as exc:
             logger.exception("Erreur production vidéo %d (%s) : %s", idx, topic.title, exc)
             summary.append((idx, topic.title, False, str(exc)))
+
+    # Optional 1x/day evening stats digest via ntfy
+    utc_hour = datetime.now(timezone.utc).hour
+    if 18 <= utc_hour <= 23 and analytics_data.get("last_digest_date") != date_tag:
+        digest = format_daily_digest(analytics_data)
+        if digest is not None and send_analytics_digest(*digest):
+            analytics_data["last_digest_date"] = date_tag
+            save_analytics(analytics_data, ANALYTICS_FILE)
 
     logger.info("=" * 72)
     logger.info("RÉSUMÉ FINAL %s : %d/%d vidéo(s) validée(s)", CHANNEL_NAME.upper(), successes, target_count)

@@ -36,13 +36,34 @@ VIRAL_SEARCH_QUERIES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _select_rotated_queries(count: int = 3) -> list[tuple[str, str]]:
-    """Deterministically rotate 3 queries per run slot across the 8 core Velox niches."""
+def _select_rotated_queries(
+    count: int = 3,
+    preferred_categories: list[str] | None = None,
+) -> list[tuple[str, str]]:
+    """Deterministically rotate queries per run slot, prioritizing winning categories if provided."""
     now = datetime.now(timezone.utc)
     slot = now.timetuple().tm_yday * 12 + (now.hour // 2)
     total = len(VIRAL_SEARCH_QUERIES)
     start = (slot * count) % total
-    return [VIRAL_SEARCH_QUERIES[(start + i) % total] for i in range(min(count, total))]
+    rotated = [VIRAL_SEARCH_QUERIES[(start + i) % total] for i in range(total)]
+
+    chosen: list[tuple[str, str]] = []
+    if preferred_categories:
+        top_pref = _strip_accents(preferred_categories[0]).lower().strip()
+        if top_pref:
+            # Find matching query (rotated order keeps variety across runs)
+            for item in rotated:
+                cat_norm = _strip_accents(item[0]).lower().strip()
+                if cat_norm == top_pref or top_pref in cat_norm or cat_norm in top_pref:
+                    chosen.append(item)
+                    break
+
+    for item in rotated:
+        if len(chosen) >= min(count, total):
+            break
+        if item not in chosen:
+            chosen.append(item)
+    return chosen
 
 FRENCH_STOPWORDS = {
     "alors",
@@ -303,7 +324,11 @@ def fetch_wikipedia_summary(query: str) -> dict[str, str] | None:
     return None
 
 
-def _fetch_youtube_viral_candidates(max_per_query: int = 5, days_back: int = 14) -> list[dict[str, Any]]:
+def _fetch_youtube_viral_candidates(
+    max_per_query: int = 5,
+    days_back: int = 14,
+    preferred_categories: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Fetch and rank recent global viral Shorts across Velox pillars using YouTube Data API v3."""
     if not YOUTUBE_API_KEY:
         return []
@@ -311,7 +336,7 @@ def _fetch_youtube_viral_candidates(max_per_query: int = 5, days_back: int = 14)
     published_after = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw_by_id: dict[str, dict[str, Any]] = {}
 
-    selected_queries = _select_rotated_queries(3)
+    selected_queries = _select_rotated_queries(3, preferred_categories=preferred_categories)
     logger.info(
         "Créneau 2h — catégories YouTube sélectionnées : %s",
         ", ".join(cat for cat, _q in selected_queries),
@@ -399,6 +424,7 @@ def _ask_gemini_for_topics(
     history: list[dict[str, Any]],
     youtube_trends: list[dict[str, Any]] | None = None,
     extra_excluded: list[str] | None = None,
+    optimization_block: str = "",
 ) -> list[dict[str, str]]:
     """Select the strongest viral, high-retention topics in French via Gemini with retry."""
     from google.genai import types
@@ -426,11 +452,13 @@ def _ask_gemini_for_topics(
             "Laisse `youtube_video_id` vide."
         )
 
+    opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
+
     prompt = f"""Tu es le directeur éditorial de la chaîne TikTok faceless « {CHANNEL_NAME} ».
 Ta ligne éditoriale (forte conversion abonnés) : des dossiers courts à très forte rétention centrés sur **Psychologie, Mystères, Histoire secrète, Faits cachés, Espace & Science**.
 
 {source_block}
-
+{opt_section}
 SUJETS DÉJÀ TRAITÉS (INTERDICTION ABSOLUE de les répéter ou d'en proposer une variante proche) :
 {excluded_block}
 
@@ -544,17 +572,25 @@ def _build_topics_from_candidates(
     return seen_titles
 
 
-def select_topics(count: int = 1, history_path: Path = HISTORY_FILE) -> list[Topic]:
+def select_topics(
+    count: int = 1,
+    history_path: Path = HISTORY_FILE,
+    optimization_brief: dict[str, Any] | None = None,
+) -> list[Topic]:
     """Select `count` unique, high-retention viral topics for Velox."""
     history = load_history(history_path)
     selected: list[Topic] = []
     extra_excluded: list[str] = []
+    preferred_categories = (
+        list(optimization_brief.get("preferred_categories") or []) if optimization_brief else []
+    )
+    opt_block = str(optimization_brief.get("prompt_block", "") or "") if optimization_brief else ""
 
     # 1. Primary sourcing: global viral Shorts via YouTube Data API v3
     yt_trends: list[dict[str, Any]] = []
     if YOUTUBE_API_KEY:
         logger.info("Sourcing viral mondial YouTube Data API v3 activé...")
-        yt_trends = _fetch_youtube_viral_candidates()
+        yt_trends = _fetch_youtube_viral_candidates(preferred_categories=preferred_categories)
         yt_lookup = {v["video_id"]: v for v in yt_trends}
         fresh_yt = [
             v for v in yt_trends
@@ -566,6 +602,7 @@ def select_topics(count: int = 1, history_path: Path = HISTORY_FILE) -> list[Top
                     history=history,
                     youtube_trends=fresh_yt,
                     extra_excluded=extra_excluded,
+                    optimization_block=opt_block,
                 )
                 extra_excluded.extend(
                     _build_topics_from_candidates(
@@ -586,6 +623,7 @@ def select_topics(count: int = 1, history_path: Path = HISTORY_FILE) -> list[Top
             history=history,
             youtube_trends=None,
             extra_excluded=extra_excluded,
+            optimization_block=opt_block,
         )
         extra_excluded.extend(
             _build_topics_from_candidates(
