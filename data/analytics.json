@@ -1,8 +1,65 @@
 {
-  "updated_at": "",
-  "stats_scope_ready": false,
-  "last_digest_date": "",
-  "account": {},
-  "snapshots": [],
-  "videos": []
+  "updated_at": "2026-12-24T23:12:13.538876+00:00",
+  "stats_scope_ready": true,
+  "last_digest_date": "20261224",
+  "account": {
+    "display_name": "Velox",
+    "follower_count": 4,
+    "following_count": 14,
+    "likes_count": 44,
+    "video_count": 3
+  },
+  "snapshots": [
+    {
+      "date": "2026-12-24",
+      "followers": 4,
+      "likes_total": 44,
+      "video_count": 3,
+      "avg_views": 153.3
+    }
+  ],
+  "videos": [
+    {
+      "id": "7722835075167046945",
+      "title": "La pire erreur quand on t'humilie en public, c'est de te défendre. Utilise cette faille psychologique pour inverser les ",
+      "duration": 62,
+      "bucket": "long",
+      "create_time": 1798112667,
+      "view_count": 233,
+      "like_count": 14,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 401.0,
+      "engagement_rate": 0.0601,
+      "category": ""
+    },
+    {
+      "id": "7722959167702568231",
+      "title": "Découvre comment commander le silence total grâce à la psychologie noire. Tu connaissais cette astuce ? Dis-le en commen",
+      "duration": 64,
+      "bucket": "long",
+      "create_time": 1798141560,
+      "view_count": 96,
+      "like_count": 2,
+      "comment_count": 0,
+      "share_count": 1,
+      "score": 180.0,
+      "engagement_rate": 0.0521,
+      "category": "Psychologie"
+    },
+    {
+      "id": "7722922110250749223",
+      "title": "Ces pièges psychologiques contrôlent vos choix au quotidien sans que vous le sachiez. Lequel utilisez-vous sans faire ex",
+      "duration": 63,
+      "bucket": "long",
+      "create_time": 1798132931,
+      "view_count": 131,
+      "like_count": 1,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 143.0,
+      "engagement_rate": 0.0076,
+      "category": "Psychologie"
+    }
+  ]
 }
