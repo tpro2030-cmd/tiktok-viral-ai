@@ -37,6 +37,7 @@ tiktok-viral-ai/
 │   ├── subtitle_engine.py       # Sous-titres .ass Montserrat-Black jaune/blanc
 │   ├── video_editor.py          # Crop FFmpeg 1080×1920, Ken Burns, xfade, ASS, -14 LUFS
 │   ├── qa_checker.py            # Validation ffprobe (1080×1920, H.264/AAC)
+│   ├── notifier.py              # Push téléphone ntfy (description + hashtags prêts à copier)
 │   └── publisher.py             # OAuth refresh + Direct Post + Inbox Draft fallback
 ├── main.py                      # Orchestrateur principal Velox
 ├── requirements.txt             # Dépendances légères (sans Whisper)
@@ -61,6 +62,7 @@ Dans **Settings → Secrets and variables → Actions** :
 | `TIKTOK_ACCESS_TOKEN` | **User Access Token** OAuth (`act....`, sans `Bearer ` ni guillemets) |
 | `TIKTOK_REFRESH_TOKEN` | **Refresh Token** OAuth (`rft....`) pour renouvellement automatique avant chaque upload |
 | `GH_SECRETS_TOKEN` *(indispensable pour la rotation auto)* | Fine-grained PAT limité à `tiktok-viral-ai` avec **Secrets: Read and write** — sauvegarde automatiquement les nouveaux `TIKTOK_ACCESS_TOKEN` / `TIKTOK_REFRESH_TOKEN` après chaque rafraîchissement (fini les `invalid_grant` !) |
+| `NTFY_TOPIC` *(optionnel gratuit, zéro compte)* | Nom de canal privé [ntfy.sh](https://ntfy.sh) pour recevoir instantanément sur Android/iOS la **description + les hashtags prêts à copier** à chaque vidéo générée |
 
 ### Tester tes tokens TikTok en 15 secondes
 Va dans **Actions → Velox — Check TikTok OAuth Secrets → Run workflow** : ce diagnostic vérifie la présence/le format des secrets (sans jamais afficher leur valeur), teste `grant_type=refresh_token` et valide `/v2/user/info/` sans rien publier.

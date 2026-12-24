@@ -24,6 +24,7 @@ from src.config import (
     WORK_DIR,
     resolve_video_format,
 )
+from src.notifier import send_caption_notification
 from src.publisher import publish_video
 from src.qa_checker import check_video
 from src.scriptwriter import expand_script_for_duration, generate_script, trim_script_for_duration
@@ -271,6 +272,14 @@ def _produce_single_video(
     _append_github_step_summary(
         video_idx=video_idx,
         topic=topic,
+        cover_title=script.cover_title,
+        description=script.tiktok_description,
+        hashtags=script.hashtags,
+        duration_sec=qa.duration,
+        publish_note=pub_status,
+    )
+    send_caption_notification(
+        title=topic.title,
         cover_title=script.cover_title,
         description=script.tiktok_description,
         hashtags=script.hashtags,
