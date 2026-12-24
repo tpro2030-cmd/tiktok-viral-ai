@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 
 from src.config import CHANNEL_NAME, GEMINI_API_KEY, GEMINI_MODEL
-from src.http_retry import retry_with_backoff
+from src.http_retry import is_retryable_api_error, retry_with_backoff
 from src.topic_selector import Topic
 
 logger = logging.getLogger(__name__)
@@ -52,6 +52,23 @@ def _strip_json_fences(raw_text: str) -> str:
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s*```$", "", text)
     return text.strip()
+
+
+def _parse_json_lenient(raw_text: str) -> dict:
+    """Parse Gemini JSON output tolerating markdown fences, preamble, and trailing commas."""
+    text = _strip_json_fences(raw_text)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            text = text[start : end + 1]
+        text = re.sub(r",\s*([}\]])", r"\1", text)
+        parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise ValueError("Réponse JSON Gemini inattendue (objet JSON attendu).")
+    return parsed
 
 
 def _clean_narration(text: str) -> str:
@@ -168,7 +185,7 @@ def _call_gemini_script(prompt: str, temperature: float = 0.8) -> dict:
 
     client = genai.Client(api_key=GEMINI_API_KEY)
 
-    def _call() -> str:
+    def _call() -> dict:
         response = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=prompt,
@@ -177,10 +194,15 @@ def _call_gemini_script(prompt: str, temperature: float = 0.8) -> dict:
                 temperature=temperature,
             ),
         )
-        return response.text or "{}"
+        return _parse_json_lenient(response.text or "{}")
 
-    raw_text = retry_with_backoff(_call, max_attempts=4, base_delay=2.0, label=f"Gemini Script ({GEMINI_MODEL})")
-    return json.loads(_strip_json_fences(raw_text))
+    return retry_with_backoff(
+        _call,
+        max_attempts=4,
+        base_delay=2.0,
+        should_retry=lambda e: isinstance(e, (json.JSONDecodeError, ValueError)) or is_retryable_api_error(e),
+        label=f"Gemini Script ({GEMINI_MODEL})",
+    )
 
 
 def _build_base_prompt(topic: Topic, target_words: str = "115 à 145", expand_note: str = "") -> str:

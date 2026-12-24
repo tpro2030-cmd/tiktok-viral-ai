@@ -20,7 +20,7 @@ from src.config import (
     HTTP_HEADERS,
     YOUTUBE_API_KEY,
 )
-from src.http_retry import request_with_retry, retry_with_backoff
+from src.http_retry import is_retryable_api_error, request_with_retry, retry_with_backoff
 
 logger = logging.getLogger(__name__)
 
@@ -193,6 +193,23 @@ def _strip_json_fences(raw_text: str) -> str:
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s*```$", "", text)
     return text.strip()
+
+
+def _parse_json_lenient(raw_text: str) -> dict:
+    """Parse Gemini JSON output tolerating markdown fences, preamble, and trailing commas."""
+    text = _strip_json_fences(raw_text)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            text = text[start : end + 1]
+        text = re.sub(r",\s*([}\]])", r"\1", text)
+        parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise ValueError("Réponse JSON Gemini inattendue (objet JSON attendu).")
+    return parsed
 
 
 def _create_gemini_client():
@@ -413,7 +430,7 @@ Réponds UNIQUEMENT en JSON valide respectant exactement cette structure :
   ]
 }}"""
 
-    def _call() -> str:
+    def _call() -> dict:
         response = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=prompt,
@@ -422,10 +439,15 @@ Réponds UNIQUEMENT en JSON valide respectant exactement cette structure :
                 temperature=0.85,
             ),
         )
-        return response.text or "{}"
+        return _parse_json_lenient(response.text or "{}")
 
-    raw_text = retry_with_backoff(_call, max_attempts=4, base_delay=2.0, label=f"Gemini Topics ({GEMINI_MODEL})")
-    payload = json.loads(_strip_json_fences(raw_text))
+    payload = retry_with_backoff(
+        _call,
+        max_attempts=4,
+        base_delay=2.0,
+        should_retry=lambda e: isinstance(e, (json.JSONDecodeError, ValueError)) or is_retryable_api_error(e),
+        label=f"Gemini Topics ({GEMINI_MODEL})",
+    )
     candidates = payload.get("candidates", [])
     if not isinstance(candidates, list):
         return []
