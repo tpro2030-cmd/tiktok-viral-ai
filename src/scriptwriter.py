@@ -1,4 +1,4 @@
-"""Emotional 45-55s French TikTok script generation for Velox (gemini-3.5-flash-lite)."""
+"""Emotional 61-65s monetizable French TikTok script generation for Velox (gemini-3.5-flash-lite)."""
 
 from __future__ import annotations
 
@@ -129,11 +129,11 @@ def _ensure_prompt_style(prompt: str) -> str:
 
 def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
     raw_scenes = payload.get("scenes", [])
-    if not isinstance(raw_scenes, list) or len(raw_scenes) < 10:
+    if not isinstance(raw_scenes, list) or len(raw_scenes) < 11:
         raise ValueError(f"Nombre de scènes insuffisant dans la réponse Gemini ({len(raw_scenes)}).")
 
     scenes: list[Scene] = []
-    for idx, item in enumerate(raw_scenes[:15], start=1):
+    for idx, item in enumerate(raw_scenes[:16], start=1):
         if not isinstance(item, dict):
             continue
         narration = _clean_narration(str(item.get("narration", "")))
@@ -157,8 +157,8 @@ def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
             )
         )
 
-    if len(scenes) < 12:
-        logger.warning("Le script contient %d scènes (cible 12 à 15).", len(scenes))
+    if len(scenes) < 14:
+        logger.warning("Le script contient %d scènes (cible 14 à 16).", len(scenes))
 
     full_narration = " ".join(scene.narration for scene in scenes)
     cover_title = str(payload.get("cover_title", topic.title)).strip()
@@ -208,7 +208,7 @@ def _call_gemini_script(prompt: str, temperature: float = 0.8) -> dict:
     )
 
 
-def _build_base_prompt(topic: Topic, target_words: str = "115 à 145", expand_note: str = "") -> str:
+def _build_base_prompt(topic: Topic, target_words: str = "165 à 180", expand_note: str = "") -> str:
     return f"""Tu es le scénariste viral de la chaîne TikTok faceless « {CHANNEL_NAME} ».
 Raconte ce fait viral en français naturel, percutant et émotionnel, comme si tu confiais une info hallucinante à un ami.
 Reste 100 % fidèle aux faits ci-dessous (ne rien inventer).
@@ -224,15 +224,15 @@ FAITS SOURCE :
 RÈGLES DE NARRATION & RÉTENTION VIRALE (PRIORITÉ ABSOLUE) :
 - **ZÉRO ton encyclopédique, scolaire ou robotique.** Parle de façon orale, vive, directe et naturelle.
 - **0–2 s : Hook stop-scroll (Scène 1)** : balance immédiatement le détail le plus fou ou une curiosité irrésistible ! INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
-- **Milieu de vidéo (~20–25 s, Scènes 6–7) : pic de rétention / rebondissement** : relance l'attention avec un twist ou une escalade (« Mais le plus fou arrive maintenant... », « Et là... personne n'était prêt ! »).
+- **Milieu de vidéo (~30–35 s, Scènes 7–8) : pic de rétention / rebondissement** : relance l'attention avec un twist ou une escalade (« Mais le plus fou arrive maintenant... », « Et là... personne n'était prêt ! »).
 - Rythme rapide, phrases courtes, questions rhétoriques, pauses expressives avec `...`, ponctuation vivante (`!`, `?`).
 - **Dernière scène : double déclencheur engagement + abonnement** : termine par une question courte qui donne envie de commenter/enregistrer + un appel à l'action naturel pour suivre **{CHANNEL_NAME}** (ex. « Tu y crois toi ? Abonne-toi à {CHANNEL_NAME} pour en découvrir d'autres ! »).
 
 EXIGENCES TECHNIQUES STRICTES :
-1. Durée parlée cible (débit +5%) : **45 à 55 secondes** → total STRICT de **{target_words} mots**.
-2. Découpage en **12 à 15 scènes** dynamiques (environ 3 à 4 secondes par visuel).
+1. Durée parlée cible (débit +5%) : **61 à 65 secondes** (format monétisable TikTok > 1 minute) → total STRICT de **{target_words} mots**.
+2. Découpage en **14 à 16 scènes** dynamiques (environ 4 secondes par visuel).
 3. Pour chaque scène :
-   - `narration` : texte EXACT lu par la voix off en français (8 à 12 mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji.
+   - `narration` : texte EXACT lu par la voix off en français (10 à 13 mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji.
    - `visual_prompt` : prompt en ANGLAIS ultra-détaillé, synchronisé avec la phrase, incluant exactement : `{PHOTOREALISTIC_STYLE}`. INTERDICTION du style dessin, cartoon, anime ou peinture.
    - `wikimedia_query` : 2 à 4 mots-clés factuels en anglais/français pour image fallback.
    - `stock_video_query` : 2 à 3 mots-clés visuels simples en ANGLAIS pour recherche vidéo verticale HD (ex: `deep ocean dark`, `microchip lab`, `rocket launch night`).
@@ -260,44 +260,61 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
 
 
 def generate_script(topic: Topic) -> VideoScript:
-    """Generate a punchy 45-55s emotional French TikTok script for Velox."""
+    """Generate a punchy 61-65s monetizable emotional French TikTok script for Velox."""
     logger.info("Rédaction du script Velox (%s) : %s", GEMINI_MODEL, topic.title)
     payload = _call_gemini_script(_build_base_prompt(topic))
     script = _parse_script_payload(payload, topic)
     word_count = _count_words(script.full_narration)
     logger.info("Script initial généré : %d scènes, %d mots.", len(script.scenes), word_count)
 
-    if word_count < 110 or word_count > 165 or len(script.scenes) < 12:
+    if word_count < 158 or word_count > 188 or len(script.scenes) < 14:
         logger.info("Ajustement durée/scènes du script (%d mots, %d scènes)...", word_count, len(script.scenes))
         expand_note = (
             f"AJUSTEMENT REQUIS : la tentative précédente faisait {word_count} mots et {len(script.scenes)} scènes. "
-            "Respecte STRICTEMENT 120 à 140 mots et 12 à 15 scènes dynamiques pour tenir exactement entre 45 et 55 secondes."
+            "Respecte STRICTEMENT 165 à 180 mots et 14 à 16 scènes dynamiques pour tenir exactement entre 61 et 65 secondes."
         )
         retry_payload = _call_gemini_script(
-            _build_base_prompt(topic, target_words="120 à 140", expand_note=expand_note),
+            _build_base_prompt(topic, target_words="165 à 180", expand_note=expand_note),
             temperature=0.75,
         )
         retry_script = _parse_script_payload(retry_payload, topic)
         retry_words = _count_words(retry_script.full_narration)
         logger.info("Script ajusté : %d scènes, %d mots.", len(retry_script.scenes), retry_words)
-        if abs(retry_words - 130) < abs(word_count - 130) or len(retry_script.scenes) >= 12:
+        if abs(retry_words - 172) < abs(word_count - 172) or (len(script.scenes) < 14 <= len(retry_script.scenes)):
             script = retry_script
 
     return script
 
 
 def expand_script_for_duration(script: VideoScript, current_duration: float) -> VideoScript:
-    """Expand script if synthesized voice-over falls below the 42s floor."""
-    logger.info("Expansion script Velox (durée actuelle %.1fs < 42s)...", current_duration)
+    """Expand script if synthesized voice-over falls below the 60.5s monetization floor."""
+    logger.info("Expansion script Velox (durée actuelle %.1fs < 60.5s)...", current_duration)
     expand_note = (
-        f"IMPORTANT : la voix off ne durait que {current_duration:.1f} secondes. "
+        f"IMPORTANT : la voix off ne durait que {current_duration:.1f} secondes (en dessous du minimum monétisable de 1 minute). "
         "Ajoute un peu de suspense et de détails factuels (ton oral/vivant) pour atteindre STRICTEMENT "
-        "135 à 150 mots sur 12 à 15 scènes (objectif final : 48 à 53 secondes)."
+        "175 à 188 mots sur 14 à 16 scènes (objectif final : 62 à 64 secondes, strictement > 60 s)."
     )
     payload = _call_gemini_script(
-        _build_base_prompt(script.topic, target_words="135 à 150", expand_note=expand_note),
+        _build_base_prompt(script.topic, target_words="175 à 188", expand_note=expand_note),
         temperature=0.75,
     )
     expanded = _parse_script_payload(payload, script.topic)
     logger.info("Script étendu : %d scènes, %d mots.", len(expanded.scenes), _count_words(expanded.full_narration))
     return expanded
+
+
+def trim_script_for_duration(script: VideoScript, current_duration: float) -> VideoScript:
+    """Tighten script slightly if synthesized voice-over exceeds 65.5s."""
+    logger.info("Raccourcissement léger script Velox (durée actuelle %.1fs > 65.5s)...", current_duration)
+    trim_note = (
+        f"IMPORTANT : la voix off durait {current_duration:.1f} secondes (un peu trop longue). "
+        "Resserre légèrement les phrases tout en gardant le hook choc, le rebondissement de milieu de vidéo et l'appel à l'action Velox, "
+        "pour atteindre STRICTEMENT 160 à 172 mots sur 14 à 16 scènes (objectif final : 61 à 64 secondes)."
+    )
+    payload = _call_gemini_script(
+        _build_base_prompt(script.topic, target_words="160 à 172", expand_note=trim_note),
+        temperature=0.7,
+    )
+    trimmed = _parse_script_payload(payload, script.topic)
+    logger.info("Script resserré : %d scènes, %d mots.", len(trimmed.scenes), _count_words(trimmed.full_narration))
+    return trimmed

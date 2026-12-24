@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.config import MIN_DURATION_SEC, TARGET_HEIGHT, TARGET_WIDTH
+from src.config import MAX_DURATION_SEC, MIN_DURATION_SEC, TARGET_HEIGHT, TARGET_WIDTH
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,7 @@ def evaluate_probe_data(
     expected_width: int = TARGET_WIDTH,
     expected_height: int = TARGET_HEIGHT,
     min_duration_sec: float = MIN_DURATION_SEC,
+    max_duration_sec: float = MAX_DURATION_SEC,
 ) -> QAResult:
     """Evaluate parsed ffprobe JSON metadata against TikTok Content Posting v2 specs."""
     errors: list[str] = []
@@ -88,6 +89,15 @@ def evaluate_probe_data(
         errors.append(
             f"Durée insuffisante : {duration:.2f}s (minimum requis : {min_duration_sec:.1f}s)."
         )
+    elif duration > max_duration_sec:
+        errors.append(
+            f"Durée excessive : {duration:.2f}s (maximum autorisé : {max_duration_sec:.1f}s)."
+        )
+    elif duration > 65.5:
+        logger.warning(
+            "Durée légèrement au-dessus de la cible idéale (61-65s) : %.2fs (vidéo conservée pour la continuité 2h).",
+            duration,
+        )
 
     return QAResult(
         passed=len(errors) == 0,
@@ -109,6 +119,7 @@ def check_video(
     expected_width: int = TARGET_WIDTH,
     expected_height: int = TARGET_HEIGHT,
     min_duration_sec: float = MIN_DURATION_SEC,
+    max_duration_sec: float = MAX_DURATION_SEC,
 ) -> QAResult:
     """Inspect rendered MP4 via ffprobe and verify resolution, H.264/AAC codecs, duration, and audio."""
     if not video_path.exists():
@@ -152,6 +163,7 @@ def check_video(
         expected_width=expected_width,
         expected_height=expected_height,
         min_duration_sec=min_duration_sec,
+        max_duration_sec=max_duration_sec,
     )
 
     if result.passed:

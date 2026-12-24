@@ -15,13 +15,15 @@ from src.config import (
     GEMINI_API_KEY,
     HISTORY_FILE,
     OUTPUT_DIR,
+    TAIL_PAD_SEC,
+    TARGET_MIN_DURATION_SEC,
     TIKTOK_PRIVACY_LEVEL,
     VIDEO_COUNT,
     WORK_DIR,
 )
 from src.publisher import publish_video
 from src.qa_checker import check_video
-from src.scriptwriter import expand_script_for_duration, generate_script
+from src.scriptwriter import expand_script_for_duration, generate_script, trim_script_for_duration
 from src.subtitle_engine import generate_ass_subtitles
 from src.topic_selector import Topic, load_history, record_topic, select_topics
 from src.tts_engine import allocate_scene_durations, synthesize_voiceover
@@ -126,25 +128,31 @@ def _produce_single_video(
     logger.info("Source : %s", topic.source_url)
     logger.info("=" * 72)
 
-    # 1. Scriptwriting (gemini-3.5-flash-lite, 45-55s emotional viral script)
+    # 1. Scriptwriting (gemini-3.5-flash-lite, 61-65s monetizable viral script)
     script = generate_script(topic)
 
     # 2. Expressive French TTS + native WordBoundary timestamps (edge-tts)
     audio_path = job_work_dir / "narration.mp3"
     audio_duration, word_timings = synthesize_voiceover(script.full_narration, audio_path)
 
-    # Extra safety retry if still below 42s
-    if audio_duration < 42.0:
+    # Keep strictly inside the TikTok Creator Rewards monetizable window (61-65s)
+    if audio_duration < 60.5:
         script = expand_script_for_duration(script, audio_duration)
-        audio_duration, word_timings = synthesize_voiceover(
-            script.full_narration,
-            audio_path,
-            rate="+0%",
-            min_pacing_sec=0.0,
-            max_pacing_sec=999.0,
+        audio_duration, word_timings = synthesize_voiceover(script.full_narration, audio_path)
+    elif audio_duration > 65.5:
+        script = trim_script_for_duration(script, audio_duration)
+        audio_duration, word_timings = synthesize_voiceover(script.full_narration, audio_path)
+
+    tail_pad_sec = TAIL_PAD_SEC
+    if audio_duration + tail_pad_sec < TARGET_MIN_DURATION_SEC:
+        tail_pad_sec = min(4.0, round(TARGET_MIN_DURATION_SEC - audio_duration + 0.2, 2))
+        logger.info(
+            "Outro musical ajusté (+%.2fs) pour garantir une durée monétisable >= %.1fs.",
+            tail_pad_sec,
+            TARGET_MIN_DURATION_SEC,
         )
 
-    # 3. Watermark-free 1080x2120 visuals (Pollinations AI + Wikimedia fallback) & Velox cover
+    # 3. Watermark-free 1080x2120 visuals (Coverr HD priority + Pollinations AI fallback) & Velox cover
     scenes_dir = job_work_dir / "scenes"
     scene_images = generate_scene_images(script.scenes, topic, scenes_dir)
     cover_path = OUTPUT_DIR / f"{prefix}_cover.png"
@@ -169,6 +177,7 @@ def _produce_single_video(
         ass_path=ass_path,
         output_mp4_path=mp4_path,
         work_dir=job_work_dir / "render",
+        tail_pad_sec=tail_pad_sec,
     )
 
     # 6. QA validation via ffprobe

@@ -45,14 +45,15 @@ try:
 except ValueError:
     VIDEO_COUNT = 1
 
-# Video & audio targets (Velox 45-55s high-retention format)
+# Video & audio targets (Velox 61-65s TikTok Creator Rewards monetizable format)
 TARGET_WIDTH: int = 1080
 TARGET_HEIGHT: int = 1920
 POLLINATIONS_HEIGHT: int = 2120
 TARGET_FPS: int = 30
-MIN_DURATION_SEC: float = 40.0
-TARGET_MIN_DURATION_SEC: float = 45.0
-TARGET_MAX_DURATION_SEC: float = 55.0
+MIN_DURATION_SEC: float = 60.5
+TARGET_MIN_DURATION_SEC: float = 61.0
+TARGET_MAX_DURATION_SEC: float = 65.0
+MAX_DURATION_SEC: float = 72.0
 AUDIO_LUFS_TARGET: float = -14.0
 AUDIO_TRUE_PEAK: float = -1.5
 AUDIO_LRA_TARGET: float = 11.0

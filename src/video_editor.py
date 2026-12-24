@@ -329,6 +329,7 @@ def build_video(
     output_mp4_path: Path,
     work_dir: Path,
     transition_sec: float = 0.25,
+    tail_pad_sec: float = TAIL_PAD_SEC,
 ) -> Path:
     """Assemble hybrid video/image scenes, BGM+SFX mix, progress bar, and ASS into 1080x1920 MP4."""
     if len(scene_images) != len(scene_base_durations):
@@ -339,8 +340,9 @@ def build_video(
     work_dir.mkdir(parents=True, exist_ok=True)
     output_mp4_path.parent.mkdir(parents=True, exist_ok=True)
 
+    effective_pad = max(0.2, float(tail_pad_sec))
     padded_durations = list(scene_base_durations)
-    padded_durations[-1] = round(padded_durations[-1] + TAIL_PAD_SEC, 4)
+    padded_durations[-1] = round(padded_durations[-1] + effective_pad, 4)
     total_dur = round(sum(padded_durations), 4)
 
     eff_t = min(transition_sec, min(padded_durations) * 0.4) if len(padded_durations) > 1 else 0.0
@@ -354,7 +356,7 @@ def build_video(
     generate_transition_sfx(total_dur, offsets, sfx_path, mid_twist_time=mid_twist)
 
     norm_audio_path = work_dir / "master_audio_norm.wav"
-    _mix_and_normalize_audio(audio_path, bgm_path, sfx_path, norm_audio_path, pad_sec=TAIL_PAD_SEC)
+    _mix_and_normalize_audio(audio_path, bgm_path, sfx_path, norm_audio_path, pad_sec=effective_pad)
 
     # Pass 2: Render individual 1080x1920 30fps clips (real Pexels MP4 or Ken Burns AI PNG)
     clips_dir = work_dir / "clips"

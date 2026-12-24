@@ -472,8 +472,15 @@ def _search_pixabay_videos(query: str, limit: int = 10) -> list[dict]:
     return results
 
 
-def _search_coverr_videos(query: str, limit: int = 10) -> list[dict]:
+def _search_coverr_videos(
+    query: str,
+    limit: int = 10,
+    disabled_providers: set[str] | None = None,
+    error_counts: dict[str, int] | None = None,
+) -> list[dict]:
     """Search Coverr API for free, watermark-free HD MP4 stock clips (prioritizing vertical)."""
+    if disabled_providers is not None and "Coverr" in disabled_providers:
+        return []
     cleaned_query = _clean_pixabay_query(query)
     if not COVERR_API_KEY or not cleaned_query:
         return []
@@ -497,18 +504,41 @@ def _search_coverr_videos(query: str, limit: int = 10) -> list[dict]:
                 max_attempts=3,
                 label="Coverr Video Search",
             )
+            if resp.status_code in (401, 402, 403, 429):
+                logger.warning(
+                    "Coverr indisponible ou quota atteint (HTTP %d) — bascule automatique sur le rendu boosté Pollinations + caméra dynamique + musique suspense pour le reste de la vidéo.",
+                    resp.status_code,
+                )
+                if disabled_providers is not None:
+                    disabled_providers.add("Coverr")
+                return []
             if resp.status_code != 200:
                 logger.warning("Coverr API HTTP %d pour '%s'", resp.status_code, q)
                 return []
+            if error_counts is not None:
+                error_counts["Coverr"] = 0
             return list(resp.json().get("hits", []) or [])
         except Exception as exc:
             # Never log exception strings that might reference request headers/tokens
             logger.warning("Erreur Coverr Video Search ('%s') : %s", q, type(exc).__name__)
+            if error_counts is not None:
+                count = error_counts.get("Coverr", 0) + 1
+                error_counts["Coverr"] = count
+                if count >= 2 and disabled_providers is not None:
+                    disabled_providers.add("Coverr")
+                    logger.warning(
+                        "Coverr indisponible (%d erreurs consécutives) — bascule automatique sur le rendu boosté Pollinations + caméra dynamique + musique suspense pour le reste de la vidéo.",
+                        count,
+                    )
             return []
 
     hits = _run_query(cleaned_query)
     words = cleaned_query.split()
-    if not hits and len(words) > 2:
+    if (
+        not hits
+        and len(words) > 2
+        and not (disabled_providers is not None and "Coverr" in disabled_providers)
+    ):
         shorter = " ".join(words[:2])
         logger.debug("Aucun résultat Coverr pour '%s', nouvel essai avec '%s'...", cleaned_query, shorter)
         hits = _run_query(shorter)
@@ -574,6 +604,8 @@ def _try_fetch_stock_video(
     fallback_query: str,
     mp4_path: Path,
     used_stock_ids: set[str],
+    disabled_providers: set[str] | None = None,
+    error_counts: dict[str, int] | None = None,
 ) -> tuple[Path, dict] | None:
     """Try Coverr, Pixabay, then Pexels for a unique HD stock MP4 clip matching the scene."""
     providers: list[tuple[str, object]] = []
@@ -585,9 +617,29 @@ def _try_fetch_stock_video(
         providers.append(("Pexels", _search_pexels_videos))
 
     for provider_name, search_fn in providers:
-        candidates = search_fn(stock_query)
-        if not candidates and fallback_query and fallback_query != stock_query:
-            candidates = search_fn(fallback_query)
+        if disabled_providers is not None and provider_name in disabled_providers:
+            continue
+        if provider_name == "Coverr":
+            candidates = search_fn(
+                stock_query,
+                disabled_providers=disabled_providers,
+                error_counts=error_counts,
+            )
+            if (
+                not candidates
+                and fallback_query
+                and fallback_query != stock_query
+                and not (disabled_providers is not None and "Coverr" in disabled_providers)
+            ):
+                candidates = search_fn(
+                    fallback_query,
+                    disabled_providers=disabled_providers,
+                    error_counts=error_counts,
+                )
+        else:
+            candidates = search_fn(stock_query)
+            if not candidates and fallback_query and fallback_query != stock_query:
+                candidates = search_fn(fallback_query)
         for cand in candidates:
             if cand["id"] in used_stock_ids:
                 continue
@@ -612,6 +664,8 @@ def generate_scene_images(
     asset_paths: list[Path] = []
     used_wikimedia_urls: set[str] = set()
     used_stock_ids: set[str] = set()
+    disabled_providers: set[str] = set()
+    error_counts: dict[str, int] = {}
     base_seed = abs(hash(topic.slug)) % 100_000
     has_stock_api = bool(COVERR_API_KEY or PIXABAY_API_KEY or PEXELS_API_KEY)
 
@@ -624,7 +678,14 @@ def generate_scene_images(
 
         # For scenes 2..N, prefer real HD stock video clips when Coverr/Pixabay/Pexels key is configured
         if idx >= 1 and has_stock_api:
-            fetched = _try_fetch_stock_video(stock_query, scene.wikimedia_query, mp4_path, used_stock_ids)
+            fetched = _try_fetch_stock_video(
+                stock_query,
+                scene.wikimedia_query,
+                mp4_path,
+                used_stock_ids,
+                disabled_providers=disabled_providers,
+                error_counts=error_counts,
+            )
             if fetched is not None:
                 downloaded, cand = fetched
                 logger.info(
@@ -643,7 +704,14 @@ def generate_scene_images(
         source_used = "pollinations"
 
         if image is None and idx == 0 and has_stock_api:
-            fetched = _try_fetch_stock_video(stock_query, scene.wikimedia_query, mp4_path, used_stock_ids)
+            fetched = _try_fetch_stock_video(
+                stock_query,
+                scene.wikimedia_query,
+                mp4_path,
+                used_stock_ids,
+                disabled_providers=disabled_providers,
+                error_counts=error_counts,
+            )
             if fetched is not None:
                 downloaded, cand = fetched
                 logger.info(

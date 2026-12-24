@@ -137,6 +137,18 @@ async def _stream_edge_tts(
     return word_events, sentence_events
 
 
+def _compute_adjusted_rate(current_rate: str, current_duration: float, target_duration: float = 62.5) -> str:
+    """Compute a clamped edge-tts rate percentage to land narration near target_duration."""
+    try:
+        pct = int(str(current_rate).strip().replace("%", "").replace("+", ""))
+    except ValueError:
+        pct = 0
+    current_factor = max(0.5, 1.0 + pct / 100.0)
+    needed_factor = current_factor * (current_duration / max(1.0, target_duration))
+    new_pct = max(-8, min(15, int(round((needed_factor - 1.0) * 100.0))))
+    return f"{new_pct:+d}%"
+
+
 def synthesize_voiceover(
     text: str,
     output_path: Path,
@@ -145,8 +157,8 @@ def synthesize_voiceover(
     rate: str = TTS_RATE,
     pitch: str = TTS_PITCH,
     max_retries: int = 3,
-    min_pacing_sec: float = 43.0,
-    max_pacing_sec: float = 58.0,
+    min_pacing_sec: float = 60.8,
+    max_pacing_sec: float = 64.5,
 ) -> tuple[float, list[WordTiming]]:
     """Generate expressive French MP3 narration and return (duration_sec, word_timings)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -198,37 +210,24 @@ def synthesize_voiceover(
                     timing_source,
                 )
 
-                # Keep narration squarely inside the 45-55s Velox window
-                if rate == TTS_RATE:
-                    if duration < min_pacing_sec:
+                # Keep narration squarely inside the 61-65s Velox monetizable window
+                if rate == TTS_RATE and (duration < min_pacing_sec or duration > max_pacing_sec):
+                    adjusted_rate = _compute_adjusted_rate(rate, duration, target_duration=62.5)
+                    if adjusted_rate != rate:
                         logger.info(
-                            "Durée %.2fs < %.1fs : régénération à débit naturel (+0%%).",
+                            "Durée %.2fs hors fenêtre [%.1fs, %.1fs] : régénération au débit ajusté (%s → %s, cible ~62.5s).",
                             duration,
                             min_pacing_sec,
-                        )
-                        return synthesize_voiceover(
-                            text=cleaned_text,
-                            output_path=output_path,
-                            voice=active_voice,
-                            fallback_voice=fallback_voice,
-                            rate="+0%",
-                            pitch=pitch,
-                            max_retries=2,
-                            min_pacing_sec=0.0,
-                            max_pacing_sec=999.0,
-                        )
-                    if duration > max_pacing_sec:
-                        logger.info(
-                            "Durée %.2fs > %.1fs : régénération à débit dynamique (+10%%).",
-                            duration,
                             max_pacing_sec,
+                            rate,
+                            adjusted_rate,
                         )
                         return synthesize_voiceover(
                             text=cleaned_text,
                             output_path=output_path,
                             voice=active_voice,
                             fallback_voice=fallback_voice,
-                            rate="+10%",
+                            rate=adjusted_rate,
                             pitch=pitch,
                             max_retries=2,
                             min_pacing_sec=0.0,

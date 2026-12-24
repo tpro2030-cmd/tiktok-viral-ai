@@ -1,17 +1,17 @@
 # Velox — Pipeline TikTok Faceless Automatisé (GitHub Actions)
 
-Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Actions** pour la chaîne TikTok faceless **« Velox »** : sourcing viral mondial, script émotionnel de 45–55 s, voix off expressive avec timestamps natifs, visuels sans filigrane, sous-titres viraux **Montserrat-Black** et publication automatique via **TikTok Content Posting API v2** (avec rafraîchissement OAuth automatique et fallback brouillon).
+Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Actions** pour la chaîne TikTok faceless **« Velox »** : sourcing viral mondial, script émotionnel de **61–65 s (monétisable TikTok Creator Rewards, ≥ 1 min)**, voix off expressive avec timestamps natifs, visuels sans filigrane (priorité **Coverr HD** avec bascule automatique sans arrêt vers le rendu boosté **Pollinations AI**), sous-titres viraux **Montserrat-Black** et publication automatique via **TikTok Content Posting API v2** (avec rafraîchissement OAuth automatique et fallback brouillon).
 
 ## Architecture
 
 | Étape | Technologie | Détails |
 | --- | --- | --- |
 | Sourcing viral mondial | YouTube Data API v3 + Gemini | Détection des Shorts viraux mondiaux (faits insolites, tech, mystères, records, actus virales) triés par vues + déduplication `data/history.json` |
-| Script émotionnel (45–55 s) | `gemini-3.5-flash-lite` | Hook choc dès les 2 premières secondes, ton oral humain, 12–15 scènes, CTA subtil, prompts visuels EN, titre & hashtags optimisés |
-| Voix off & synchronisation | `edge-tts` (`fr-FR-HenriNeural` / fallback `Denise` & `Remy`) | Débit `+5%`, pitch `+2Hz`, capture native `WordBoundary` pour sous-titres ultra-précis (sans Whisper) |
-| Visuels animés & IA | Hybride **Coverr / Pixabay / Pexels HD Video** (opt. gratuit) + Pollinations AI (`flux`, `1080×2120`) + Wikipedia | Fonctionne **sans aucune clé stock** (Pollinations AI + 6 mouvements caméra dynamiques + hook punch-in) ; ou vrais clips HD dès que `COVERR_API_KEY` (ou `PIXABAY_API_KEY`/`PEXELS_API_KEY`) est défini |
-| Sound design & montage | `sound_designer.py` (100 % gratuit, zéro droits d'auteur) + FFmpeg + `Montserrat-Black.ttf` | Musique d'ambiance suspense, boom sub-bass à 0 s, whooshes sur chaque transition, impact milieu vidéo, **barre de rétention dorée animée**, Ken Burns, `xfade`, sous-titres `Montserrat-Black`, `-14 LUFS` |
-| Contrôle Qualité | `ffprobe` | Vérifie `1080×1920`, `h264`, `aac`, piste audio valide et durée `>= 40s` |
+| Script émotionnel (61–65 s) | `gemini-3.5-flash-lite` | Hook choc dès les 2 premières secondes, ton oral humain, 14–16 scènes (165–180 mots), CTA subtil, prompts visuels EN, titre & hashtags optimisés |
+| Voix off & synchronisation | `edge-tts` (`fr-FR-HenriNeural` / fallback `Denise` & `Remy`) | Débit ajusté dynamiquement vers `62,5 s`, pitch `+2Hz`, capture native `WordBoundary` pour sous-titres ultra-précis (sans Whisper) |
+| Visuels animés & IA | Hybride **Coverr / Pixabay / Pexels HD Video** + fallback auto **Pollinations AI** (`flux`, `1080×2120`) + Wikipedia | Priorité aux vrais clips HD **Coverr** ; si quota/erreur (`401/402/403/429` ou erreurs consécutives), bascule automatique sans arrêt sur Pollinations AI + 6 mouvements caméra dynamiques + hook punch-in |
+| Sound design & montage | `sound_designer.py` (100 % gratuit, zéro droits d'auteur) + FFmpeg + `Montserrat-Black.ttf` | Musique d'ambiance suspense, boom sub-bass à 0 s, whooshes sur chaque transition, impact milieu vidéo, **barre de rétention dorée animée**, Ken Burns, `xfade`, sous-titres `Montserrat-Black`, `-14 LUFS`, outro musical auto si besoin pour `≥ 61 s` |
+| Contrôle Qualité | `ffprobe` | Vérifie `1080×1920`, `h264`, `aac`, piste audio valide et durée monétisable `≥ 60,5 s` (alerte douce > `65,5 s`, erreur > `72 s`) |
 | Publication TikTok v2 | Content Posting API v2 | Refresh OAuth automatique (`/v2/oauth/token/`), Direct Post (`/v2/post/publish/video/init/`, `SELF_ONLY` par défaut en Sandbox), fallback automatique brouillon Inbox (`/v2/post/publish/inbox/video/init/`), suivi de statut |
 | Résilience | `src/http_retry.py` | Backoff exponentiel + jitter sur 429/5xx/timeouts pour Gemini, YouTube, Pollinations, Wikimedia et TikTok |
 
