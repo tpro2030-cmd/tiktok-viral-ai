@@ -1,4 +1,4 @@
-"""1080x2120 watermark-free visual generation via Pollinations AI, Wikimedia fallback, and Velox cover."""
+"""Hybrid visual generation (Pixabay/Pexels HD clips, Pollinations AI 1080x2120, Wikimedia fallback) and Velox cover."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from src.config import (
     FONTS_DIR,
     HTTP_HEADERS,
     PEXELS_API_KEY,
+    PIXABAY_API_KEY,
     POLLINATIONS_API_KEY,
     POLLINATIONS_FREE_INTERVAL_SEC,
     POLLINATIONS_HEIGHT,
@@ -362,7 +363,8 @@ def _search_pexels_videos(query: str, limit: int = 8) -> list[dict]:
         best = sorted(portrait_mp4, key=lambda f: abs(int(f.get("width", 1080) or 1080) - TARGET_WIDTH))[0]
         results.append(
             {
-                "id": vid_id,
+                "id": f"pexels:{vid_id}",
+                "provider": "pexels_video",
                 "url": str(best["link"]).strip(),
                 "width": int(best.get("width", 0) or 0),
                 "height": int(best.get("height", 0) or 0),
@@ -372,8 +374,105 @@ def _search_pexels_videos(query: str, limit: int = 8) -> list[dict]:
     return results
 
 
-def _download_pexels_video(video_url: str, output_path: Path) -> Path | None:
-    """Download a Pexels MP4 clip to output_path and validate minimum size."""
+def _clean_pixabay_query(query: str) -> str:
+    """Sanitize and truncate search query to stay well under Pixabay's 100-char limit."""
+    cleaned = re.sub(r"[^0-9A-Za-zÀ-ÿ\s-]+", " ", query or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -")
+    if len(cleaned) > 80:
+        cleaned = cleaned[:80].rsplit(" ", 1)[0].strip()
+    return cleaned
+
+
+def _search_pixabay_videos(query: str, limit: int = 10) -> list[dict]:
+    """Search Pixabay API for free HD MP4 stock clips (prioritizing portrait orientation)."""
+    cleaned_query = _clean_pixabay_query(query)
+    if not PIXABAY_API_KEY or not cleaned_query:
+        return []
+
+    per_page = max(3, min(20, limit))
+
+    def _run_query(q: str) -> list[dict]:
+        try:
+            resp = request_with_retry(
+                "GET",
+                "https://pixabay.com/api/videos/",
+                params={
+                    "key": PIXABAY_API_KEY,
+                    "q": q,
+                    "safesearch": "true",
+                    "per_page": per_page,
+                },
+                headers=HTTP_HEADERS,
+                timeout=25,
+                max_attempts=3,
+                label="Pixabay Video Search",
+            )
+            if resp.status_code != 200:
+                logger.warning("Pixabay API HTTP %d pour '%s'", resp.status_code, q)
+                return []
+            return list(resp.json().get("hits", []) or [])
+        except Exception as exc:
+            # Avoid logging exc strings that could include the query URL containing the API key
+            logger.warning("Erreur Pixabay Video Search ('%s') : %s", q, type(exc).__name__)
+            return []
+
+    hits = _run_query(cleaned_query)
+    words = cleaned_query.split()
+    if not hits and len(words) > 2:
+        shorter = " ".join(words[:2])
+        logger.debug("Aucun résultat Pixabay pour '%s', nouvel essai avec '%s'...", cleaned_query, shorter)
+        hits = _run_query(shorter)
+
+    results: list[dict] = []
+    for hit in hits:
+        vid_id = str(hit.get("id", "")).strip()
+        duration = float(hit.get("duration", 0) or 0)
+        if not vid_id or duration < 3.0:
+            continue
+        videos = hit.get("videos") or {}
+        chosen = None
+        for variant in ("large", "medium", "small"):
+            info = videos.get(variant) or {}
+            url = str(info.get("url", "")).strip()
+            height = int(info.get("height", 0) or 0)
+            size = int(info.get("size", 0) or 0)
+            if url and height >= 720 and (size == 0 or size <= 40_000_000):
+                chosen = info
+                break
+        if chosen is None:
+            for variant in ("medium", "large", "small"):
+                info = videos.get(variant) or {}
+                url = str(info.get("url", "")).strip()
+                height = int(info.get("height", 0) or 0)
+                if url and height >= 540:
+                    chosen = info
+                    break
+        if chosen is None:
+            continue
+        results.append(
+            {
+                "id": f"pixabay:{vid_id}",
+                "provider": "pixabay_video",
+                "url": str(chosen["url"]).strip(),
+                "width": int(chosen.get("width", 0) or 0),
+                "height": int(chosen.get("height", 0) or 0),
+                "duration": duration,
+            }
+        )
+
+    # Prioritize portrait clips (height >= width), then resolution closest to 1080
+    results.sort(
+        key=lambda c: (
+            0 if c["height"] >= c["width"] else 1,
+            abs(c["height"] - TARGET_HEIGHT) if c["height"] >= c["width"] else abs(c["height"] - 1080),
+            -c["height"],
+        )
+    )
+    return results
+
+
+def _download_stock_video(video_url: str, output_path: Path, label: str = "Stock Video Download") -> Path | None:
+    """Download a stock MP4 clip to output_path and validate minimum size."""
     try:
         resp = request_with_retry(
             "GET",
@@ -381,15 +480,51 @@ def _download_pexels_video(video_url: str, output_path: Path) -> Path | None:
             headers=HTTP_HEADERS,
             timeout=60,
             max_attempts=2,
-            label="Pexels Video Download",
+            label=label,
         )
         if resp.status_code != 200 or len(resp.content) < 50_000:
             return None
         output_path.write_bytes(resp.content)
         return output_path
     except Exception as exc:
-        logger.debug("Téléchargement Pexels échoué (%s) : %s", video_url, exc)
+        logger.debug("Téléchargement vidéo stock échoué (%s) : %s", label, type(exc).__name__)
         return None
+
+
+def _download_pexels_video(video_url: str, output_path: Path) -> Path | None:
+    """Backward-compatible wrapper for downloading a Pexels MP4 clip."""
+    return _download_stock_video(video_url, output_path, label="Pexels Video Download")
+
+
+def _try_fetch_stock_video(
+    stock_query: str,
+    fallback_query: str,
+    mp4_path: Path,
+    used_stock_ids: set[str],
+) -> tuple[Path, dict] | None:
+    """Try Pixabay then Pexels for a unique HD stock MP4 clip matching the scene."""
+    providers: list[tuple[str, object]] = []
+    if PIXABAY_API_KEY:
+        providers.append(("Pixabay", _search_pixabay_videos))
+    if PEXELS_API_KEY:
+        providers.append(("Pexels", _search_pexels_videos))
+
+    for provider_name, search_fn in providers:
+        candidates = search_fn(stock_query)
+        if not candidates and fallback_query and fallback_query != stock_query:
+            candidates = search_fn(fallback_query)
+        for cand in candidates:
+            if cand["id"] in used_stock_ids:
+                continue
+            downloaded = _download_stock_video(
+                cand["url"],
+                mp4_path,
+                label=f"{provider_name} Video Download",
+            )
+            if downloaded is not None:
+                used_stock_ids.add(cand["id"])
+                return downloaded, cand
+    return None
 
 
 def generate_scene_images(
@@ -397,12 +532,13 @@ def generate_scene_images(
     topic: Topic,
     output_dir: Path,
 ) -> list[Path]:
-    """Generate hybrid scene assets (.mp4 Pexels HD clips when key is set + 1080x2120 AI PNGs)."""
+    """Generate hybrid scene assets (Pixabay/Pexels HD clips when key is set + 1080x2120 AI PNGs + Wikimedia)."""
     output_dir.mkdir(parents=True, exist_ok=True)
     asset_paths: list[Path] = []
     used_wikimedia_urls: set[str] = set()
-    used_pexels_ids: set[str] = set()
+    used_stock_ids: set[str] = set()
     base_seed = abs(hash(topic.slug)) % 100_000
+    has_stock_api = bool(PIXABAY_API_KEY or PEXELS_API_KEY)
 
     for idx, scene in enumerate(scenes):
         png_path = output_dir / f"scene_{scene.index:02d}.png"
@@ -411,44 +547,40 @@ def generate_scene_images(
         stock_query = (getattr(scene, "stock_video_query", "") or scene.wikimedia_query).strip()
         logger.info("Génération visuel scène %d/%d...", scene.index, len(scenes))
 
-        # For scenes 2..N, prefer real portrait HD video clips when PEXELS_API_KEY is configured
-        if idx >= 1 and PEXELS_API_KEY:
-            candidates = _search_pexels_videos(stock_query)
-            if not candidates and stock_query != scene.wikimedia_query:
-                candidates = _search_pexels_videos(scene.wikimedia_query)
-            for cand in candidates:
-                if cand["id"] in used_pexels_ids:
-                    continue
-                downloaded = _download_pexels_video(cand["url"], mp4_path)
-                if downloaded is not None:
-                    used_pexels_ids.add(cand["id"])
-                    logger.info(
-                        "Scène %d sauvegardée (pexels_video, %dx%d, %.1fs) : %s",
-                        scene.index,
-                        cand["width"],
-                        cand["height"],
-                        cand["duration"],
-                        downloaded.name,
-                    )
-                    asset_paths.append(downloaded)
-                    break
-            if len(asset_paths) == idx + 1:
+        # For scenes 2..N, prefer real HD stock video clips when PIXABAY_API_KEY or PEXELS_API_KEY is configured
+        if idx >= 1 and has_stock_api:
+            fetched = _try_fetch_stock_video(stock_query, scene.wikimedia_query, mp4_path, used_stock_ids)
+            if fetched is not None:
+                downloaded, cand = fetched
+                logger.info(
+                    "Scène %d sauvegardée (%s, %dx%d, %.1fs) : %s",
+                    scene.index,
+                    cand.get("provider", "stock_video"),
+                    cand["width"],
+                    cand["height"],
+                    cand["duration"],
+                    downloaded.name,
+                )
+                asset_paths.append(downloaded)
                 continue
 
         image = _download_pollinations_image(scene.visual_prompt, seed=seed)
         source_used = "pollinations"
 
-        if image is None and idx == 0 and PEXELS_API_KEY:
-            for cand in _search_pexels_videos(stock_query):
-                if cand["id"] in used_pexels_ids:
-                    continue
-                downloaded = _download_pexels_video(cand["url"], mp4_path)
-                if downloaded is not None:
-                    used_pexels_ids.add(cand["id"])
-                    logger.info("Scène %d sauvegardée (pexels_video_hook) : %s", scene.index, downloaded.name)
-                    asset_paths.append(downloaded)
-                    break
-            if len(asset_paths) == idx + 1:
+        if image is None and idx == 0 and has_stock_api:
+            fetched = _try_fetch_stock_video(stock_query, scene.wikimedia_query, mp4_path, used_stock_ids)
+            if fetched is not None:
+                downloaded, cand = fetched
+                logger.info(
+                    "Scène %d sauvegardée (%s_hook, %dx%d, %.1fs) : %s",
+                    scene.index,
+                    cand.get("provider", "stock_video"),
+                    cand["width"],
+                    cand["height"],
+                    cand["duration"],
+                    downloaded.name,
+                )
+                asset_paths.append(downloaded)
                 continue
 
         if image is None:

@@ -28,6 +28,7 @@ WORK_DIR: Path = BASE_DIR / "work"
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
 YOUTUBE_API_KEY: str = os.getenv("YOUTUBE_API_KEY", "").strip()
 PEXELS_API_KEY: str = os.getenv("PEXELS_API_KEY", "").strip()
+PIXABAY_API_KEY: str = os.getenv("PIXABAY_API_KEY", "").strip()
 POLLINATIONS_API_KEY: str = os.getenv("POLLINATIONS_API_KEY", "").strip()
 POLLINATIONS_FREE_INTERVAL_SEC: float = 46.0
 TIKTOK_CLIENT_KEY: str = os.getenv("TIKTOK_CLIENT_KEY", "").strip()
