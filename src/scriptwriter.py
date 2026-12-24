@@ -218,11 +218,12 @@ FAITS SOURCE :
 
 {expand_note}
 
-RÈGLES DE NARRATION (PRIORITÉ ABSOLUE) :
+RÈGLES DE NARRATION & RÉTENTION VIRALE (PRIORITÉ ABSOLUE) :
 - **ZÉRO ton encyclopédique, scolaire ou robotique.** Parle de façon orale, vive, directe et naturelle.
-- **Hook ultra-accrocheur dans les 2 premières secondes (Scène 1)** : balance le détail le plus fou tout de suite ! INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
+- **0–2 s : Hook stop-scroll (Scène 1)** : balance immédiatement le détail le plus fou ou une curiosité irrésistible ! INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
+- **Milieu de vidéo (~20–25 s, Scènes 6–7) : pic de rétention / rebondissement** : relance l'attention avec un twist ou une escalade (« Mais le plus fou arrive maintenant... », « Et là... personne n'était prêt ! »).
 - Rythme rapide, phrases courtes, questions rhétoriques, pauses expressives avec `...`, ponctuation vivante (`!`, `?`).
-- **Appel à l'action subtil à la fin (dernière scène)** : invite naturellement à commenter ou suivre {CHANNEL_NAME} sans faire forcé.
+- **Dernière scène : double déclencheur engagement + abonnement** : termine par une question courte qui donne envie de commenter/enregistrer + un appel à l'action naturel pour suivre **{CHANNEL_NAME}** (ex. « Tu y crois toi ? Abonne-toi à {CHANNEL_NAME} pour en découvrir d'autres ! »).
 
 EXIGENCES TECHNIQUES STRICTES :
 1. Durée parlée cible (débit +5%) : **45 à 55 secondes** → total STRICT de **{target_words} mots**.

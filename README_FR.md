@@ -21,7 +21,7 @@ Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Act
 tiktok-viral-ai/
 ├── .github/
 │   └── workflows/
-│       └── daily_video.yml      # Crons FR (11h & 17h UTC) + workflow_dispatch
+│       └── daily_video.yml      # Cron toutes les 2h (0 */2 * * *) + workflow_dispatch
 ├── assets/
 │   └── fonts/
 │       └── Montserrat-Black.ttf # Police embarquée (utilisée via fontsdir)
@@ -66,9 +66,9 @@ Dans **Settings → Actions → General → Workflow permissions**, vérifie que
 
 ## Déclenchement & Passage Sandbox → Production
 
-- **Automatique :** 2 exécutions par jour aux heures de pointe en France (`cron: '0 11 * * *'` et `'0 17 * * *'`).
+- **Automatique :** **1 vidéo toutes les 2 heures** (`cron: '0 */2 * * *'`, soit **12 vidéos / jour**), avec rotation sur **12 niches virales** (3 requêtes YouTube / créneau pour protéger le quota gratuit).
 - **Manuel :** onglet **Actions → Velox — Automated TikTok Video Pipeline → Run workflow**.
-- **Mode Sandbox (par défaut) :** `TIKTOK_PRIVACY_LEVEL=SELF_ONLY` (obligatoire avant audit TikTok).
-- **Passage en Production :** dès que l'app est approuvée par TikTok, sélectionne `PUBLIC_TO_EVERYONE` (ou définis la variable `TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE`).
+- **Mode Sandbox (par défaut) :** `TIKTOK_PRIVACY_LEVEL=SELF_ONLY` (obligatoire avant audit TikTok — activez *Compte privé* sur Velox si vous voulez du Direct Post privé, sinon les vidéos arrivent en brouillon Inbox).
+- **Passage en Production (objectif 10 000 abonnés) :** dès que l'app est approuvée par TikTok, créez une **Variable** de dépôt (`Settings → Secrets and variables → Actions → Variables`) nommée `TIKTOK_PRIVACY_LEVEL` avec la valeur `PUBLIC_TO_EVERYONE` (et repassez le compte **Velox** en Public).
 - **Fallback automatique :** si Direct Post (`video.publish`) est restreint ou échoue, la vidéo est automatiquement envoyée en **brouillon Inbox** (`video.upload`).
 - **Artifacts :** chaque vidéo (`.mp4`), couverture (`.png`) et description (`.txt`) est sauvegardée **3 jours** dans les Artifacts GitHub.

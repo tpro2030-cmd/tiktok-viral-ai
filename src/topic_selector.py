@@ -25,12 +25,28 @@ from src.http_retry import is_retryable_api_error, request_with_retry, retry_wit
 logger = logging.getLogger(__name__)
 
 VIRAL_SEARCH_QUERIES: tuple[tuple[str, str], ...] = (
+    ("Tech & IA", "crazy new technology breakthrough #shorts"),
     ("Faits insolites", "mind blowing facts #shorts"),
-    ("Tech", "crazy new technology breakthrough #shorts"),
+    ("Psychologie", "psychology trick facts #shorts"),
+    ("Espace", "crazy space discovery nasa #shorts"),
     ("Mystères", "unexplained real mystery #shorts"),
     ("Records", "insane world record #shorts"),
+    ("Science", "insane science experiment #shorts"),
+    ("Océans", "deep ocean terrifying discovery #shorts"),
+    ("Ingénierie", "mind blowing engineering feat #shorts"),
+    ("Futur", "future invention 2026 #shorts"),
+    ("Histoire secrète", "hidden history untold truth #shorts"),
     ("Actualités virales", "viral science news discovery #shorts"),
 )
+
+
+def _select_rotated_queries(count: int = 3) -> list[tuple[str, str]]:
+    """Deterministically rotate 3 queries per 2-hour slot to maximize variety and save YouTube quota."""
+    now = datetime.now(timezone.utc)
+    slot = now.timetuple().tm_yday * 12 + (now.hour // 2)
+    total = len(VIRAL_SEARCH_QUERIES)
+    start = (slot * count) % total
+    return [VIRAL_SEARCH_QUERIES[(start + i) % total] for i in range(min(count, total))]
 
 FRENCH_STOPWORDS = {
     "alors",
@@ -299,7 +315,13 @@ def _fetch_youtube_viral_candidates(max_per_query: int = 5, days_back: int = 14)
     published_after = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw_by_id: dict[str, dict[str, Any]] = {}
 
-    for category, query in VIRAL_SEARCH_QUERIES:
+    selected_queries = _select_rotated_queries(3)
+    logger.info(
+        "Créneau 2h — catégories YouTube sélectionnées : %s",
+        ", ".join(cat for cat, _q in selected_queries),
+    )
+
+    for category, query in selected_queries:
         try:
             resp = request_with_retry(
                 "GET",
