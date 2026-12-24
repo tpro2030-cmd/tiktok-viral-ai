@@ -2,6 +2,12 @@ name: Velox — Check TikTok OAuth Secrets
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_id:
+        description: 'Optionnel : publish_id TikTok à interroger (/v2/post/publish/status/fetch/)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -31,5 +37,10 @@ jobs:
           TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
+          CHECK_PUBLISH_ID: ${{ github.event.inputs.publish_id }}
         run: |
-          python -m src.publisher --check
+          if [ -n "$CHECK_PUBLISH_ID" ]; then
+            python -m src.publisher --check --publish-id "$CHECK_PUBLISH_ID"
+          else
+            python -m src.publisher --check
+          fi

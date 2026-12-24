@@ -275,7 +275,7 @@ def _init_inbox_draft(
 def _poll_publish_status(
     access_token: str,
     publish_id: str,
-    max_polls: int = 5,
+    max_polls: int = 12,
     poll_interval_sec: float = 5.0,
 ) -> str:
     """Poll TikTok publish status endpoint and log progress/final state."""
@@ -302,6 +302,16 @@ def _poll_publish_status(
             inner = data.get("data") or {}
             status = str(inner.get("status", "")).strip() or last_status
             fail_reason = str(inner.get("fail_reason", "")).strip()
+            uploaded_bytes = inner.get("uploaded_bytes")
+            post_ids = inner.get("publicaly_available_post_id")
+            extras: list[str] = []
+            if fail_reason:
+                extras.append(f"fail_reason={fail_reason}")
+            if uploaded_bytes is not None:
+                extras.append(f"uploaded_bytes={uploaded_bytes}")
+            if post_ids:
+                extras.append(f"post_id={post_ids}")
+            extra_str = f" ({', '.join(extras)})" if extras else ""
             last_status = status
             logger.info(
                 "Statut TikTok (publish_id=%s, poll %d/%d) : %s%s",
@@ -309,7 +319,7 @@ def _poll_publish_status(
                 attempt,
                 max_polls,
                 status,
-                f" ({fail_reason})" if fail_reason else "",
+                extra_str,
             )
             if status in TERMINAL_STATUSES:
                 return status
@@ -468,8 +478,8 @@ def _check_token_format(name: str, value: str, *, is_access_token: bool = False)
     return warnings
 
 
-def diagnose_tiktok_credentials() -> int:
-    """Safely inspect TikTok OAuth secrets, test token refresh, and verify /v2/user/info/."""
+def diagnose_tiktok_credentials(publish_id: str = "") -> int:
+    """Safely inspect TikTok OAuth secrets, test token refresh, /v2/user/info/, and optional publish_id."""
     logger.info("=== DIAGNOSTIC TIKTOK OAUTH v2 ===")
     status_items = [
         ("TIKTOK_CLIENT_KEY", TIKTOK_CLIENT_KEY),
@@ -498,6 +508,7 @@ def diagnose_tiktok_credentials() -> int:
         logger.error("  Résultat final            : AUCUN access_token utilisable ❌")
         return 1
 
+    ok = False
     try:
         resp = request_with_retry(
             "GET",
@@ -513,20 +524,49 @@ def diagnose_tiktok_credentials() -> int:
             user_info = ((data.get("data") or {}).get("user") or {})
             display_name = str(user_info.get("display_name", "")).strip() or "(nom non exposé)"
             logger.info("  Test /v2/user/info/       : VALIDÉ ✅ (compte : %s)", display_name)
-            return 0
-
-        err_text = _format_tiktok_error(resp, data)
-        if err_code == "scope_not_authorized":
+            ok = True
+        elif err_code == "scope_not_authorized":
+            err_text = _format_tiktok_error(resp, data)
             logger.info(
                 "  Test /v2/user/info/       : token reconnu par TikTok (scope user.info.basic absent : %s) ✅",
                 err_text,
             )
-            return 0
-        logger.error("  Test /v2/user/info/       : REFUSÉ ❌ (%s)", err_text)
-        return 1
+            ok = True
+        else:
+            err_text = _format_tiktok_error(resp, data)
+            logger.error("  Test /v2/user/info/       : REFUSÉ ❌ (%s)", err_text)
     except Exception as exc:
         logger.error("  Test /v2/user/info/       : ERREUR RÉSEAU ❌ (%s)", exc)
-        return 1
+
+    if ok and publish_id.strip():
+        pid = publish_id.strip()
+        logger.info("=== VÉRIFICATION STATUT PUBLISH_ID : %s ===", pid)
+        try:
+            st_resp = request_with_retry(
+                "POST",
+                TIKTOK_STATUS_URL,
+                headers={
+                    "Authorization": f"Bearer {active_token}",
+                    "Content-Type": "application/json; charset=UTF-8",
+                },
+                json={"publish_id": pid},
+                timeout=20,
+                max_attempts=2,
+                label="TikTok Status Fetch",
+            )
+            st_data = _safe_json(st_resp)
+            if st_resp.status_code != 200:
+                logger.error("  Status fetch échoué : %s", _format_tiktok_error(st_resp, st_data))
+                return 1
+            inner = st_data.get("data") or {}
+            logger.info("  Réponse TikTok status data : %s", inner)
+            if str(inner.get("status", "")).upper() == "FAILED":
+                return 1
+        except Exception as exc:
+            logger.error("  Erreur status fetch : %s", exc)
+            return 1
+
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
@@ -540,9 +580,10 @@ if __name__ == "__main__":
     )
     parser = argparse.ArgumentParser(description="TikTok Publisher v2 — diagnostic OAuth")
     parser.add_argument("--check", action="store_true", help="Vérifie les secrets TikTok OAuth v2 sans rien publier.")
+    parser.add_argument("--publish-id", type=str, default="", help="Interroge le statut d'un publish_id TikTok existant.")
     args = parser.parse_args()
     if args.check:
-        sys.exit(diagnose_tiktok_credentials())
+        sys.exit(diagnose_tiktok_credentials(publish_id=args.publish_id))
     parser.print_help()
     sys.exit(0)
 
