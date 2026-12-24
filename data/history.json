@@ -103,5 +103,14 @@
     "source": "youtube_viral",
     "created_at": "2026-12-24T10:53:10.383016+00:00",
     "youtube_video_id": "sD9pqLpHKEM"
+  },
+  {
+    "slug": "la-navette-spatiale-arretee-par-un-pic-vert",
+    "title": "La navette spatiale arrêtée par un pic-vert",
+    "category": "Espace",
+    "source_url": "https://www.youtube.com/watch?v=Aa1XxD71yoE",
+    "source": "youtube_viral",
+    "created_at": "2026-12-24T11:11:32.542043+00:00",
+    "youtube_video_id": "Aa1XxD71yoE"
   }
 ]
