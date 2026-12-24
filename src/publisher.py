@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from src.config import (
     GH_SECRETS_TOKEN,
@@ -641,9 +642,60 @@ def diagnose_tiktok_credentials(publish_id: str = "") -> int:
     return 0 if ok else 1
 
 
+def exchange_authorization_code(
+    raw_code: str,
+    redirect_uri: str = "https://github.com/tpro2030-cmd/tiktok-viral-ai",
+) -> int:
+    """Exchange a TikTok OAuth v2 authorization code and persist both tokens to GitHub Secrets."""
+    raw = (raw_code or "").strip()
+    decoded = unquote(raw)
+    _mask_ci_secret(raw)
+    if decoded != raw:
+        _mask_ci_secret(decoded)
+
+    if not (TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET and decoded):
+        logger.error("TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET ou auth_code manquant pour l'échange OAuth.")
+        return 1
+
+    logger.info("Échange du code OAuth TikTok (/v2/oauth/token/, grant_type=authorization_code)...")
+    try:
+        resp = request_with_retry(
+            "POST",
+            TIKTOK_TOKEN_URL,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            data={
+                "client_key": TIKTOK_CLIENT_KEY,
+                "client_secret": TIKTOK_CLIENT_SECRET,
+                "code": decoded,
+                "grant_type": "authorization_code",
+                "redirect_uri": redirect_uri.strip(),
+            },
+            timeout=30,
+            max_attempts=2,
+            label="TikTok OAuth Code Exchange",
+        )
+        data = _safe_json(resp)
+        new_access = str(data.get("access_token", "")).strip()
+        new_refresh = str(data.get("refresh_token", "")).strip()
+        if resp.status_code == 200 and new_access and new_refresh:
+            logger.info(
+                "Échange OAuth TikTok réussi ✅ (expires_in=%ss, refresh_expires_in=%ss, scope=%s)",
+                data.get("expires_in"),
+                data.get("refresh_expires_in"),
+                data.get("scope"),
+            )
+            saved = _persist_rotated_tokens_to_github(new_access, new_refresh)
+            return 0 if saved else 1
+
+        logger.error("Échec échange OAuth TikTok : %s", _format_tiktok_error(resp, data))
+        return 1
+    except Exception as exc:
+        logger.error("Exception lors de l'échange OAuth TikTok : %s", type(exc).__name__)
+        return 1
+
+
 if __name__ == "__main__":
     import argparse
-    import sys
 
     logging.basicConfig(
         level=logging.INFO,
@@ -653,7 +705,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="TikTok Publisher v2 — diagnostic OAuth")
     parser.add_argument("--check", action="store_true", help="Vérifie les secrets TikTok OAuth v2 sans rien publier.")
     parser.add_argument("--publish-id", type=str, default="", help="Interroge le statut d'un publish_id TikTok existant.")
+    parser.add_argument("--exchange-code", type=str, default="", help="Échange un code OAuth et sauvegarde les tokens dans GitHub Secrets.")
+    parser.add_argument(
+        "--redirect-uri",
+        type=str,
+        default="https://github.com/tpro2030-cmd/tiktok-viral-ai",
+        help="Redirect URI utilisée lors de l'autorisation OAuth TikTok.",
+    )
     args = parser.parse_args()
+    if args.exchange_code:
+        sys.exit(exchange_authorization_code(args.exchange_code, redirect_uri=args.redirect_uri))
     if args.check:
         sys.exit(diagnose_tiktok_credentials(publish_id=args.publish_id))
     parser.print_help()

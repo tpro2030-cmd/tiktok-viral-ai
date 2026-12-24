@@ -8,6 +8,16 @@ on:
         required: false
         default: ''
         type: string
+      auth_code:
+        description: 'Optionnel : code OAuth TikTok à échanger et sauvegarder automatiquement dans GitHub Secrets'
+        required: false
+        default: ''
+        type: string
+      redirect_uri:
+        description: 'Optionnel : Redirect URI OAuth TikTok'
+        required: false
+        default: 'https://github.com/tpro2030-cmd/tiktok-viral-ai'
+        type: string
 
 permissions:
   contents: read
@@ -39,8 +49,13 @@ jobs:
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
           CHECK_PUBLISH_ID: ${{ github.event.inputs.publish_id }}
+          TIKTOK_AUTH_CODE: ${{ github.event.inputs.auth_code }}
+          TIKTOK_REDIRECT_URI: ${{ github.event.inputs.redirect_uri }}
         run: |
-          if [ -n "$CHECK_PUBLISH_ID" ]; then
+          if [ -n "$TIKTOK_AUTH_CODE" ]; then
+            echo "::add-mask::$TIKTOK_AUTH_CODE"
+            python -m src.publisher --exchange-code "$TIKTOK_AUTH_CODE" --redirect-uri "${TIKTOK_REDIRECT_URI:-https://github.com/tpro2030-cmd/tiktok-viral-ai}"
+          elif [ -n "$CHECK_PUBLISH_ID" ]; then
             python -m src.publisher --check --publish-id "$CHECK_PUBLISH_ID"
           else
             python -m src.publisher --check
