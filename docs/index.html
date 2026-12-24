@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Velox Studio — Automated Short-Form Video Publishing for TikTok</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --card: #131720;
+      --border: #232a38;
+      --text: #eef1f6;
+      --muted: #9aa4b8;
+      --accent: #ffd700;
+      --accent-soft: rgba(255, 215, 0, 0.12);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top, #171d2c 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.65;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 20px 24px;
+    }
+    .nav {
+      max-width: 920px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.2rem;
+      letter-spacing: 0.04em;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .badge {
+      background: var(--accent);
+      color: #0b0d12;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.06em;
+    }
+    .nav-links { display: flex; gap: 20px; }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.95rem;
+      transition: color 0.15s ease;
+    }
+    .nav-links a:hover { color: var(--accent); }
+    main {
+      max-width: 920px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 64px 24px;
+      flex: 1;
+    }
+    .hero {
+      text-align: center;
+      margin-bottom: 52px;
+    }
+    .eyebrow {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(255, 215, 0, 0.25);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: clamp(2rem, 4.8vw, 3.2rem);
+      font-weight: 900;
+      line-height: 1.15;
+      margin-bottom: 18px;
+    }
+    .lead {
+      font-size: 1.12rem;
+      color: var(--muted);
+      max-width: 660px;
+      margin: 0 auto;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 20px;
+      margin-bottom: 48px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+    }
+    .card h2 {
+      font-size: 1.05rem;
+      margin-bottom: 8px;
+      color: var(--accent);
+    }
+    .card p {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-block;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--card);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #0b0d12;
+      border-color: var(--accent);
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    footer a { color: var(--muted); text-decoration: underline; margin: 0 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="nav">
+      <a class="brand" href="./index.html">
+        <span>VELOX</span>
+        <span class="badge">STUDIO</span>
+      </a>
+      <div class="nav-links">
+        <a href="./privacy.html">Privacy Policy</a>
+        <a href="./terms.html">Terms of Service</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="eyebrow">TikTok Content Posting API v2</div>
+      <h1>Velox Studio</h1>
+      <p class="lead">
+        Automated short-form video production and publishing tool for authorized TikTok creators.
+        Velox Studio produces original educational and tech videos (1080×1920 MP4, H.264/AAC) and
+        publishes them securely using TikTok's official OAuth 2.0 and Content Posting API v2.
+      </p>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <h2>Original Video Production</h2>
+        <p>
+          Generates concise French scripts about science, technology, records, and verified curiosities,
+          complete with voice-over narration, visual scenes, and synchronized subtitles.
+        </p>
+      </article>
+      <article class="card">
+        <h2>Authorized Publishing</h2>
+        <p>
+          Uses TikTok Login Kit (OAuth 2.0) and Content Posting API v2 (<code>video.publish</code> and
+          <code>video.upload</code>) solely on accounts explicitly authorized by their owner.
+        </p>
+      </article>
+      <article class="card">
+        <h2>Privacy &amp; Control</h2>
+        <p>
+          No user data is sold or shared with third parties. Creators can switch privacy settings or revoke
+          authorization at any time directly inside their TikTok account settings.
+        </p>
+      </article>
+    </section>
+
+    <div class="cta-row">
+      <a class="btn btn-primary" href="./privacy.html">Read Privacy Policy</a>
+      <a class="btn" href="./terms.html">Read Terms of Service</a>
+      <a class="btn" href="https://github.com/tpro2030-cmd/tiktok-viral-ai" target="_blank" rel="noopener noreferrer">Source &amp; Support</a>
+    </div>
+  </main>
+
+  <footer>
+    &copy; 2026 Velox Studio &middot;
+    <a href="./privacy.html">Privacy Policy</a>
+    <a href="./terms.html">Terms of Service</a>
+    <a href="https://github.com/tpro2030-cmd/tiktok-viral-ai/issues" target="_blank" rel="noopener noreferrer">Contact</a>
+  </footer>
+</body>
+</html>
