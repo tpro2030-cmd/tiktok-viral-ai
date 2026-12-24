@@ -227,9 +227,9 @@ FAITS SOURCE :
 RÈGLES DE NARRATION & RÉTENTION VIRALE (PRIORITÉ ABSOLUE) :
 - **ZÉRO ton encyclopédique, scolaire ou robotique.** Parle de façon orale, vive, directe et naturelle.
 - **0–2 s : Hook stop-scroll (Scène 1)** : balance immédiatement le détail le plus fou ou une curiosité irrésistible ! INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
-- **Milieu de vidéo (~30–35 s, Scènes 7–8) : pic de rétention / rebondissement** : relance l'attention avec un twist ou une escalade (« Mais le plus fou arrive maintenant... », « Et là... personne n'était prêt ! »).
+- **Milieu de vidéo (~30–35 s, Scènes 7–8) : pic de rétention / rebondissement** : relance l'attention avec un twist ou une escalade + micro-promesse anti-swipe (ex. « Reste bien jusqu'à la fin, le dernier détail change tout... » ou « C'est pour ce genre de dossier que les gens suivent {CHANNEL_NAME}... »).
 - Rythme rapide, phrases courtes, questions rhétoriques, pauses expressives avec `...`, ponctuation vivante (`!`, `?`).
-- **Dernière scène : double déclencheur engagement + abonnement** : termine par une question courte qui donne envie de commenter/enregistrer + un appel à l'action naturel pour suivre **{CHANNEL_NAME}** (ex. « Tu y crois toi ? Abonne-toi à {CHANNEL_NAME} pour en découvrir d'autres ! »).
+- **Dernière scène : double déclencheur engagement + abonnement série** : termine par une question courte qui donne envie de commenter/enregistrer + un appel à l'action orienté série pour suivre **{CHANNEL_NAME}** (ex. « Tu connaissais ce secret ? Dis-le en commentaire et abonne-toi à {CHANNEL_NAME} pour ne pas rater le prochain dossier ! »).
 
 EXIGENCES TECHNIQUES STRICTES :
 1. Durée parlée cible (débit +5%) : **61 à 65 secondes** (format monétisable TikTok > 1 minute) → total STRICT de **{target_words} mots**.
@@ -240,7 +240,7 @@ EXIGENCES TECHNIQUES STRICTES :
    - `wikimedia_query` : 2 à 4 mots-clés factuels en anglais/français pour image fallback.
    - `stock_video_query` : 2 à 3 mots-clés visuels simples en ANGLAIS pour recherche vidéo verticale HD (ex: `deep ocean dark`, `microchip lab`, `rocket launch night`).
 4. Métadonnées TikTok optimisées :
-   - `cover_title` : 2 à 5 mots chocs en français.
+   - `cover_title` : **2 à 4 mots chocs ultra-courts (max 24 caractères)** en français, conçus pour ressortir immédiatement en miniature sur la grille TikTok (ex: `LE SECRET DU REGARD`, `PIÈGE MENTAL CACHÉ`, `ARRÊTÉ PAR UN OISEAU`).
    - `cover_subtitle` : 4 à 7 mots intriguants en français.
    - `tiktok_description` : 1 à 2 phrases virales + question qui déclenche les commentaires.
    - `hashtags` : 6 à 9 hashtags français pertinents commençant par `#` (inclure `#velox`).

@@ -70,7 +70,8 @@ Dans **Settings → Actions → General → Workflow permissions**, vérifie que
 
 ## Déclenchement & Passage Sandbox → Production
 
-- **Automatique :** **1 vidéo toutes les 2 heures** (`cron: '0 */2 * * *'`, soit **12 vidéos / jour**), avec rotation sur **12 niches virales** (3 requêtes YouTube / créneau pour protéger le quota gratuit).
+- **Automatique :** **3 vidéos / jour aux heures de pointe France** (`10h30`, `16h30` et `19h00` UTC → prêtes pour ~12h00, ~18h00 et ~20h30 heure de Paris, anti-shadowban compte en croissance), avec rotation sur **8 requêtes recentrées** (*Psychologie, Mystères, Histoire secrète, Faits cachés, Espace & Science*).
+- **Conversion abonnés intégrée :** badge doré `DOSSIER VELOX #N` + titre choc sur la **frame 0** (miniatures lisibles sur la grille profil) + bandeau visuel `+ ABONNE-TOI • VELOX` dans les 5 dernières secondes.
 - **Manuel :** onglet **Actions → Velox — Automated TikTok Video Pipeline → Run workflow**.
 - **Mode Sandbox (par défaut) :** `TIKTOK_PRIVACY_LEVEL=SELF_ONLY` (obligatoire avant audit TikTok — activez *Compte privé* sur Velox si vous voulez du Direct Post privé, sinon les vidéos arrivent en brouillon Inbox).
 - **Passage en Production (objectif 10 000 abonnés) :** dès que l'app est approuvée par TikTok, créez une **Variable** de dépôt (`Settings → Secrets and variables → Actions → Variables`) nommée `TIKTOK_PRIVACY_LEVEL` avec la valeur `PUBLIC_TO_EVERYONE` (et repassez le compte **Velox** en Public).

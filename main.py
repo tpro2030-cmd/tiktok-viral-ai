@@ -163,9 +163,16 @@ def _produce_single_video(
         output_path=cover_path,
     )
 
-    # 4. Dynamic Montserrat-Black ASS subtitles synchronized from Edge-TTS timings
+    # 4. Dynamic Montserrat-Black ASS subtitles + frame-0 thumbnail title + follow CTA banner
     ass_path = job_work_dir / "subtitles.ass"
-    generate_ass_subtitles(word_timings, ass_path)
+    episode_number = len(history) + 1
+    generate_ass_subtitles(
+        word_timings,
+        ass_path,
+        cover_title=script.cover_title,
+        episode_number=episode_number,
+        total_duration=audio_duration + tail_pad_sec,
+    )
 
     # 5. FFmpeg assembly (crop 1080x2120->1080x1920, Ken Burns, xfade, ASS fontsdir, -14 LUFS)
     scene_durations = allocate_scene_durations(script.scenes, audio_duration)

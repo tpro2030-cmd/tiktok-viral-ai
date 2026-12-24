@@ -25,23 +25,19 @@ from src.http_retry import is_retryable_api_error, request_with_retry, retry_wit
 logger = logging.getLogger(__name__)
 
 VIRAL_SEARCH_QUERIES: tuple[tuple[str, str], ...] = (
-    ("Tech & IA", "crazy new technology breakthrough #shorts"),
-    ("Faits insolites", "mind blowing facts #shorts"),
-    ("Psychologie", "psychology trick facts #shorts"),
-    ("Espace", "crazy space discovery nasa #shorts"),
-    ("Mystères", "unexplained real mystery #shorts"),
-    ("Records", "insane world record #shorts"),
-    ("Science", "insane science experiment #shorts"),
-    ("Océans", "deep ocean terrifying discovery #shorts"),
-    ("Ingénierie", "mind blowing engineering feat #shorts"),
-    ("Futur", "future invention 2026 #shorts"),
+    ("Psychologie", "dark psychology trick facts #shorts"),
+    ("Mystères", "unexplained real mystery creepy #shorts"),
     ("Histoire secrète", "hidden history untold truth #shorts"),
-    ("Actualités virales", "viral science news discovery #shorts"),
+    ("Espace & Science", "terrifying space discovery nasa #shorts"),
+    ("Océans & Mystères", "deep ocean terrifying discovery #shorts"),
+    ("Psychologie", "body language secret psychology #shorts"),
+    ("Faits cachés", "facts school never taught you #shorts"),
+    ("Science & Mystères", "insane science mystery fact #shorts"),
 )
 
 
 def _select_rotated_queries(count: int = 3) -> list[tuple[str, str]]:
-    """Deterministically rotate 3 queries per 2-hour slot to maximize variety and save YouTube quota."""
+    """Deterministically rotate 3 queries per run slot across the 8 core Velox niches."""
     now = datetime.now(timezone.utc)
     slot = now.timetuple().tm_yday * 12 + (now.hour // 2)
     total = len(VIRAL_SEARCH_QUERIES)
@@ -425,13 +421,13 @@ def _ask_gemini_for_topics(
         )
     else:
         source_block = (
-            "Aucune tendance YouTube disponible : propose 6 sujets viraux mondiaux RÉELS et récents "
-            "(faits insolites, tech bluffante, mystères inexpliqués, records fous, découvertes scientifiques virales). "
+            "Aucune tendance YouTube disponible : propose 6 sujets viraux mondiaux RÉELS et vérifiables "
+            "(psychologie sombre/langage corporel, mystères inexpliqués, histoire secrète, faits cachés, découvertes espace & science). "
             "Laisse `youtube_video_id` vide."
         )
 
     prompt = f"""Tu es le directeur éditorial de la chaîne TikTok faceless « {CHANNEL_NAME} ».
-Ta ligne éditoriale : des faits viraux mondiaux à très forte rétention (faits insolites, tech, mystères, records, actualités virales).
+Ta ligne éditoriale (forte conversion abonnés) : des dossiers courts à très forte rétention centrés sur **Psychologie, Mystères, Histoire secrète, Faits cachés, Espace & Science**.
 
 {source_block}
 
@@ -443,7 +439,7 @@ Réponds UNIQUEMENT en JSON valide respectant exactement cette structure :
   "candidates": [
     {{
       "title": "Titre viral accrocheur en français (5 à 10 mots)",
-      "category": "Faits insolites | Tech | Mystères | Records | Actualités virales",
+      "category": "Psychologie | Mystères | Histoire secrète | Faits cachés | Espace & Science",
       "angle": "L'angle choc et émotionnel en 1 à 2 phrases pour captiver en 2 secondes",
       "facts_summary": "3 à 5 phrases factuelles précises en français pour ancrer le script sans rien inventer",
       "search_query": "2 à 4 mots-clés pour enrichissement Wikipedia optionnel",
