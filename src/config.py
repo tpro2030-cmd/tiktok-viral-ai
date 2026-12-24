@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -55,6 +56,65 @@ MIN_DURATION_SEC: float = 60.5
 TARGET_MIN_DURATION_SEC: float = 61.0
 TARGET_MAX_DURATION_SEC: float = 65.0
 MAX_DURATION_SEC: float = 72.0
+VIDEO_FORMAT: str = os.getenv("VIDEO_FORMAT", "auto").strip().lower() or "auto"
+
+DURATION_PROFILES: dict[str, dict[str, float | int | str]] = {
+    "short": {
+        "label": "Format court (35-42 s)",
+        "min_duration_sec": 33.0,
+        "target_min_duration_sec": 35.0,
+        "target_max_duration_sec": 42.0,
+        "soft_max_warn_sec": 43.5,
+        "max_duration_sec": 48.0,
+        "tts_target_sec": 38.0,
+        "tts_min_pacing_sec": 34.8,
+        "tts_max_pacing_sec": 41.5,
+        "expand_trigger_sec": 34.0,
+        "trim_trigger_sec": 43.0,
+        "min_words": 95,
+        "max_words": 115,
+        "ideal_words": 105,
+        "word_floor": 88,
+        "word_ceiling": 124,
+        "min_scenes": 10,
+        "max_scenes": 12,
+        "words_per_scene": "8 à 11",
+        "sec_per_scene": "3 à 4",
+        "twist_window": "~18–20 s, Scènes 5–6",
+    },
+    "long": {
+        "label": "Dossier complet monétisable (61-65 s)",
+        "min_duration_sec": 60.5,
+        "target_min_duration_sec": 61.0,
+        "target_max_duration_sec": 65.0,
+        "soft_max_warn_sec": 65.5,
+        "max_duration_sec": 72.0,
+        "tts_target_sec": 62.5,
+        "tts_min_pacing_sec": 60.8,
+        "tts_max_pacing_sec": 64.5,
+        "expand_trigger_sec": 60.5,
+        "trim_trigger_sec": 65.5,
+        "min_words": 165,
+        "max_words": 180,
+        "ideal_words": 172,
+        "word_floor": 158,
+        "word_ceiling": 188,
+        "min_scenes": 14,
+        "max_scenes": 16,
+        "words_per_scene": "10 à 13",
+        "sec_per_scene": "environ 4",
+        "twist_window": "~30–35 s, Scènes 7–8",
+    },
+}
+
+
+def resolve_video_format(mode: str | None = None, utc_hour: int | None = None) -> str:
+    """Resolve 'short' or 'long' format (auto = 2 short daytime + 1 long evening prime-time)."""
+    raw = (VIDEO_FORMAT if mode is None else mode).strip().lower()
+    if raw in ("short", "long"):
+        return raw
+    hour = datetime.now(timezone.utc).hour if utc_hour is None else int(utc_hour)
+    return "long" if 18 <= hour <= 23 else "short"
 AUDIO_LUFS_TARGET: float = -14.0
 AUDIO_TRUE_PEAK: float = -1.5
 AUDIO_LRA_TARGET: float = 11.0

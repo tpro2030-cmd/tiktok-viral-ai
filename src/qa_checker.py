@@ -39,6 +39,7 @@ def evaluate_probe_data(
     expected_height: int = TARGET_HEIGHT,
     min_duration_sec: float = MIN_DURATION_SEC,
     max_duration_sec: float = MAX_DURATION_SEC,
+    soft_max_warn_sec: float = 65.5,
 ) -> QAResult:
     """Evaluate parsed ffprobe JSON metadata against TikTok Content Posting v2 specs."""
     errors: list[str] = []
@@ -93,9 +94,10 @@ def evaluate_probe_data(
         errors.append(
             f"Durée excessive : {duration:.2f}s (maximum autorisé : {max_duration_sec:.1f}s)."
         )
-    elif duration > 65.5:
+    elif duration > soft_max_warn_sec:
         logger.warning(
-            "Durée légèrement au-dessus de la cible idéale (61-65s) : %.2fs (vidéo conservée pour la continuité 2h).",
+            "Durée légèrement au-dessus de la cible idéale (seuil %.1fs) : %.2fs (vidéo conservée pour la continuité).",
+            soft_max_warn_sec,
             duration,
         )
 
@@ -120,6 +122,7 @@ def check_video(
     expected_height: int = TARGET_HEIGHT,
     min_duration_sec: float = MIN_DURATION_SEC,
     max_duration_sec: float = MAX_DURATION_SEC,
+    soft_max_warn_sec: float = 65.5,
 ) -> QAResult:
     """Inspect rendered MP4 via ffprobe and verify resolution, H.264/AAC codecs, duration, and audio."""
     if not video_path.exists():
@@ -164,6 +167,7 @@ def check_video(
         expected_height=expected_height,
         min_duration_sec=min_duration_sec,
         max_duration_sec=max_duration_sec,
+        soft_max_warn_sec=soft_max_warn_sec,
     )
 
     if result.passed:

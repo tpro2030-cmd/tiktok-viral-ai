@@ -12,6 +12,7 @@ from pathlib import Path
 
 from src.config import (
     CHANNEL_NAME,
+    DURATION_PROFILES,
     GEMINI_API_KEY,
     HISTORY_FILE,
     OUTPUT_DIR,
@@ -19,7 +20,9 @@ from src.config import (
     TARGET_MIN_DURATION_SEC,
     TIKTOK_PRIVACY_LEVEL,
     VIDEO_COUNT,
+    VIDEO_FORMAT,
     WORK_DIR,
+    resolve_video_format,
 )
 from src.publisher import publish_video
 from src.qa_checker import check_video
@@ -117,39 +120,71 @@ def _produce_single_video(
     history: list[dict],
     skip_publish: bool,
     privacy_level: str,
+    video_format: str = "long",
 ) -> tuple[bool, Path | None, str]:
+    profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     prefix = f"velox_{date_tag}_{video_idx:02d}_{topic.slug[:40]}"
     job_work_dir = WORK_DIR / prefix
     job_work_dir.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     logger.info("=" * 72)
-    logger.info("PRODUCTION %s #%d [%s] : %s", CHANNEL_NAME.upper(), video_idx, topic.category, topic.title)
+    logger.info(
+        "PRODUCTION %s #%d [%s | %s] : %s",
+        CHANNEL_NAME.upper(),
+        video_idx,
+        topic.category,
+        profile["label"],
+        topic.title,
+    )
     logger.info("Source : %s", topic.source_url)
     logger.info("=" * 72)
 
-    # 1. Scriptwriting (gemini-3.5-flash-lite, 61-65s monetizable viral script)
-    script = generate_script(topic)
+    # 1. Scriptwriting (gemini-3.5-flash-lite, short 35-42s or long 61-65s profile)
+    script = generate_script(topic, video_format=video_format)
 
     # 2. Expressive French TTS + native WordBoundary timestamps (edge-tts)
     audio_path = job_work_dir / "narration.mp3"
-    audio_duration, word_timings = synthesize_voiceover(script.full_narration, audio_path)
+    tts_min = float(profile["tts_min_pacing_sec"])
+    tts_max = float(profile["tts_max_pacing_sec"])
+    tts_target = float(profile["tts_target_sec"])
+    audio_duration, word_timings = synthesize_voiceover(
+        script.full_narration,
+        audio_path,
+        min_pacing_sec=tts_min,
+        max_pacing_sec=tts_max,
+        target_pacing_sec=tts_target,
+    )
 
-    # Keep strictly inside the TikTok Creator Rewards monetizable window (61-65s)
-    if audio_duration < 60.5:
-        script = expand_script_for_duration(script, audio_duration)
-        audio_duration, word_timings = synthesize_voiceover(script.full_narration, audio_path)
-    elif audio_duration > 65.5:
-        script = trim_script_for_duration(script, audio_duration)
-        audio_duration, word_timings = synthesize_voiceover(script.full_narration, audio_path)
+    # Keep strictly inside the active format window
+    if audio_duration < float(profile["expand_trigger_sec"]):
+        script = expand_script_for_duration(script, audio_duration, video_format=video_format)
+        audio_duration, word_timings = synthesize_voiceover(
+            script.full_narration,
+            audio_path,
+            min_pacing_sec=tts_min,
+            max_pacing_sec=tts_max,
+            target_pacing_sec=tts_target,
+        )
+    elif audio_duration > float(profile["trim_trigger_sec"]):
+        script = trim_script_for_duration(script, audio_duration, video_format=video_format)
+        audio_duration, word_timings = synthesize_voiceover(
+            script.full_narration,
+            audio_path,
+            min_pacing_sec=tts_min,
+            max_pacing_sec=tts_max,
+            target_pacing_sec=tts_target,
+        )
 
     tail_pad_sec = TAIL_PAD_SEC
-    if audio_duration + tail_pad_sec < TARGET_MIN_DURATION_SEC:
-        tail_pad_sec = min(4.0, round(TARGET_MIN_DURATION_SEC - audio_duration + 0.2, 2))
+    target_min_sec = float(profile["target_min_duration_sec"])
+    if audio_duration + tail_pad_sec < target_min_sec:
+        tail_pad_sec = min(4.0, round(target_min_sec - audio_duration + 0.2, 2))
         logger.info(
-            "Outro musical ajusté (+%.2fs) pour garantir une durée monétisable >= %.1fs.",
+            "Outro musical ajusté (+%.2fs) pour garantir une durée >= %.1fs (%s).",
             tail_pad_sec,
-            TARGET_MIN_DURATION_SEC,
+            target_min_sec,
+            video_format,
         )
 
     # 3. Watermark-free 1080x2120 visuals (Coverr HD priority + Pollinations AI fallback) & Velox cover
@@ -188,7 +223,12 @@ def _produce_single_video(
     )
 
     # 6. QA validation via ffprobe
-    qa = check_video(mp4_path)
+    qa = check_video(
+        mp4_path,
+        min_duration_sec=float(profile["min_duration_sec"]),
+        max_duration_sec=float(profile["max_duration_sec"]),
+        soft_max_warn_sec=float(profile["soft_max_warn_sec"]),
+    )
     desc_path = OUTPUT_DIR / f"{prefix}_description.txt"
     if not qa.passed:
         _write_description_file(
@@ -250,6 +290,13 @@ def parse_args() -> argparse.Namespace:
         help="Nombre de vidéos à générer (défaut : 1).",
     )
     parser.add_argument(
+        "--format",
+        type=str,
+        choices=("auto", "short", "long"),
+        default=VIDEO_FORMAT if VIDEO_FORMAT in ("auto", "short", "long") else "auto",
+        help="Format vidéo (auto = 2 courtes 35-42s midi/18h + 1 longue 61-65s soir).",
+    )
+    parser.add_argument(
         "--skip-publish",
         action="store_true",
         help="Désactive la publication TikTok (génère uniquement les Artifacts).",
@@ -267,12 +314,16 @@ def main() -> int:
     args = parse_args()
     target_count = max(1, args.count)
     privacy_level = (args.privacy_level or "SELF_ONLY").strip().upper()
+    active_format = resolve_video_format(args.format)
+    profile = DURATION_PROFILES[active_format]
     date_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
 
     logger.info(
-        "Démarrage %s — %d vidéo(s) | privacy=%s | date=%s",
+        "Démarrage %s — %d vidéo(s) | format=%s (%s) | privacy=%s | date=%s",
         CHANNEL_NAME,
         target_count,
+        active_format,
+        profile["label"],
         privacy_level,
         date_tag,
     )
@@ -298,6 +349,7 @@ def main() -> int:
                 history=history,
                 skip_publish=args.skip_publish,
                 privacy_level=privacy_level,
+                video_format=active_format,
             )
             summary.append((idx, topic.title, ok, note))
             if ok:

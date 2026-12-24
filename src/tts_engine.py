@@ -159,6 +159,7 @@ def synthesize_voiceover(
     max_retries: int = 3,
     min_pacing_sec: float = 60.8,
     max_pacing_sec: float = 64.5,
+    target_pacing_sec: float = 62.5,
 ) -> tuple[float, list[WordTiming]]:
     """Generate expressive French MP3 narration and return (duration_sec, word_timings)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -210,17 +211,18 @@ def synthesize_voiceover(
                     timing_source,
                 )
 
-                # Keep narration squarely inside the 61-65s Velox monetizable window
+                # Keep narration squarely inside the active duration profile window
                 if rate == TTS_RATE and (duration < min_pacing_sec or duration > max_pacing_sec):
-                    adjusted_rate = _compute_adjusted_rate(rate, duration, target_duration=62.5)
+                    adjusted_rate = _compute_adjusted_rate(rate, duration, target_duration=target_pacing_sec)
                     if adjusted_rate != rate:
                         logger.info(
-                            "Durée %.2fs hors fenêtre [%.1fs, %.1fs] : régénération au débit ajusté (%s → %s, cible ~62.5s).",
+                            "Durée %.2fs hors fenêtre [%.1fs, %.1fs] : régénération au débit ajusté (%s → %s, cible ~%.1fs).",
                             duration,
                             min_pacing_sec,
                             max_pacing_sec,
                             rate,
                             adjusted_rate,
+                            target_pacing_sec,
                         )
                         return synthesize_voiceover(
                             text=cleaned_text,
@@ -232,6 +234,7 @@ def synthesize_voiceover(
                             max_retries=2,
                             min_pacing_sec=0.0,
                             max_pacing_sec=999.0,
+                            target_pacing_sec=target_pacing_sec,
                         )
 
                 return duration, word_timings
