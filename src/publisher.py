@@ -23,6 +23,7 @@ TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 TIKTOK_DIRECT_POST_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/video/init/"
 TIKTOK_INBOX_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
 TIKTOK_STATUS_URL = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
+TIKTOK_USER_INFO_URL = "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name"
 
 SINGLE_CHUNK_MAX_BYTES = 64 * 1024 * 1024  # 64 MB
 MULTI_CHUNK_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -449,3 +450,99 @@ def publish_video(
             token_refreshed=token_refreshed,
             message=msg,
         )
+
+
+def _check_token_format(name: str, value: str, *, is_access_token: bool = False) -> list[str]:
+    """Return non-sensitive formatting warnings for a TikTok OAuth token."""
+    warnings: list[str] = []
+    if not value:
+        return warnings
+    if value.lower().startswith("bearer "):
+        warnings.append(f"{name} commence par 'Bearer ' : retirez le préfixe 'Bearer ' dans le secret GitHub.")
+    if any(ch in value for ch in ('"', "'", "\n", "\r", " ", "\t")):
+        warnings.append(f"{name} contient des guillemets ou espaces : collez uniquement la valeur brute du token.")
+    if is_access_token and value.startswith("clt."):
+        warnings.append(
+            f"{name} ressemble à un Client Access Token ('clt.'). TikTok Content Posting exige un User Access Token OAuth ('act.') !"
+        )
+    return warnings
+
+
+def diagnose_tiktok_credentials() -> int:
+    """Safely inspect TikTok OAuth secrets, test token refresh, and verify /v2/user/info/."""
+    logger.info("=== DIAGNOSTIC TIKTOK OAUTH v2 ===")
+    status_items = [
+        ("TIKTOK_CLIENT_KEY", TIKTOK_CLIENT_KEY),
+        ("TIKTOK_CLIENT_SECRET", TIKTOK_CLIENT_SECRET),
+        ("TIKTOK_ACCESS_TOKEN", TIKTOK_ACCESS_TOKEN),
+        ("TIKTOK_REFRESH_TOKEN", TIKTOK_REFRESH_TOKEN),
+    ]
+    for name, val in status_items:
+        logger.info("  Secret %-22s : %s", name, "OK (configuré)" if val else "MANQUANT")
+
+    for warn in _check_token_format("TIKTOK_ACCESS_TOKEN", TIKTOK_ACCESS_TOKEN, is_access_token=True):
+        logger.warning("  ⚠ %s", warn)
+    for warn in _check_token_format("TIKTOK_REFRESH_TOKEN", TIKTOK_REFRESH_TOKEN):
+        logger.warning("  ⚠ %s", warn)
+
+    refreshed_access, _new_refresh = refresh_access_token()
+    active_token = refreshed_access or TIKTOK_ACCESS_TOKEN
+    if refreshed_access:
+        logger.info("  Refresh OAuth v2          : RÉUSSI ✅")
+    elif TIKTOK_REFRESH_TOKEN and TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET:
+        logger.error("  Refresh OAuth v2          : ÉCHOUÉ ❌ (vérifiez client_key, client_secret et refresh_token)")
+    else:
+        logger.warning("  Refresh OAuth v2          : IGNORÉ (secret(s) manquant(s))")
+
+    if not active_token:
+        logger.error("  Résultat final            : AUCUN access_token utilisable ❌")
+        return 1
+
+    try:
+        resp = request_with_retry(
+            "GET",
+            TIKTOK_USER_INFO_URL,
+            headers={"Authorization": f"Bearer {active_token}"},
+            timeout=20,
+            max_attempts=2,
+            label="TikTok User Info Check",
+        )
+        data = _safe_json(resp)
+        err_code = (data.get("error") or {}).get("code") if isinstance(data.get("error"), dict) else None
+        if resp.status_code == 200 and err_code in (None, "ok"):
+            user_info = ((data.get("data") or {}).get("user") or {})
+            display_name = str(user_info.get("display_name", "")).strip() or "(nom non exposé)"
+            logger.info("  Test /v2/user/info/       : VALIDÉ ✅ (compte : %s)", display_name)
+            return 0
+
+        err_text = _format_tiktok_error(resp, data)
+        if err_code == "scope_not_authorized":
+            logger.info(
+                "  Test /v2/user/info/       : token reconnu par TikTok (scope user.info.basic absent : %s) ✅",
+                err_text,
+            )
+            return 0
+        logger.error("  Test /v2/user/info/       : REFUSÉ ❌ (%s)", err_text)
+        return 1
+    except Exception as exc:
+        logger.error("  Test /v2/user/info/       : ERREUR RÉSEAU ❌ (%s)", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    parser = argparse.ArgumentParser(description="TikTok Publisher v2 — diagnostic OAuth")
+    parser.add_argument("--check", action="store_true", help="Vérifie les secrets TikTok OAuth v2 sans rien publier.")
+    args = parser.parse_args()
+    if args.check:
+        sys.exit(diagnose_tiktok_credentials())
+    parser.print_help()
+    sys.exit(0)
+

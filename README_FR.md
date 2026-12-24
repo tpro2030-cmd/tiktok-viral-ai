@@ -52,10 +52,14 @@ Dans **Settings → Secrets and variables → Actions** :
 | --- | --- |
 | `GEMINI_API_KEY` | Génération des scripts et sélection éditoriale (`gemini-3.5-flash-lite`) |
 | `YOUTUBE_API_KEY` | Sourcing des tendances virales mondiales (YouTube Data API v3) |
+| `POLLINATIONS_API_KEY` *(optionnel)* | Génération d'images instantanée sans limite (sinon cadence auto gratuite : 1 image / 46 s + fallback Wikipedia EN/FR) |
 | `TIKTOK_CLIENT_KEY` | OAuth v2 — identifiant de l'app TikTok |
 | `TIKTOK_CLIENT_SECRET` | OAuth v2 — secret de l'app TikTok |
-| `TIKTOK_ACCESS_TOKEN` | Token d'accès initial (utilisé en secours si refresh indisponible) |
-| `TIKTOK_REFRESH_TOKEN` | Refresh token pour renouvellement automatique avant chaque upload |
+| `TIKTOK_ACCESS_TOKEN` | **User Access Token** OAuth (`act....`, sans `Bearer ` ni guillemets) |
+| `TIKTOK_REFRESH_TOKEN` | **Refresh Token** OAuth (`rft....`) pour renouvellement automatique avant chaque upload |
+
+### Tester tes tokens TikTok en 15 secondes
+Va dans **Actions → Velox — Check TikTok OAuth Secrets → Run workflow** : ce diagnostic vérifie la présence/le format des secrets (sans jamais afficher leur valeur), teste `grant_type=refresh_token` et valide `/v2/user/info/` sans rien publier.
 
 ### Permissions requises
 Dans **Settings → Actions → General → Workflow permissions**, vérifie que **Read and write permissions** est activé (auto-commit de `data/history.json`).

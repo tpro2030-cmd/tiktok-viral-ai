@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import random
+import re
 import textwrap
 import time
 from pathlib import Path
@@ -17,6 +18,8 @@ from src.config import (
     CHANNEL_NAME,
     FONTS_DIR,
     HTTP_HEADERS,
+    POLLINATIONS_API_KEY,
+    POLLINATIONS_FREE_INTERVAL_SEC,
     POLLINATIONS_HEIGHT,
     TARGET_HEIGHT,
     TARGET_WIDTH,
@@ -36,6 +39,9 @@ BOLD_FONT_CANDIDATES = (
 )
 
 ALLOWED_WIKIMEDIA_MIMES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+_last_pollinations_request_ts: float = 0.0
 
 
 def _load_bold_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -85,37 +91,131 @@ def _apply_cinematic_grade(img: Image.Image, width: int = TARGET_WIDTH, height: 
     return Image.composite(graded, dark_bg, vignette)
 
 
+def _parse_pollinations_retry_after(resp) -> float:
+    """Extract retry delay from Pollinations HTTP 402 FREE_LIMIT JSON response."""
+    body = ""
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            err = data.get("error") or {}
+            if isinstance(err, dict):
+                body = str(err.get("message", ""))
+    except Exception:
+        body = getattr(resp, "text", "") or ""
+    match = re.search(r"retry after\s+(\d+(?:\.\d+)?)\s*s", body, flags=re.IGNORECASE)
+    if match:
+        return max(5.0, min(75.0, float(match.group(1))))
+    return POLLINATIONS_FREE_INTERVAL_SEC
+
+
 def _download_pollinations_image(prompt: str, seed: int) -> Image.Image | None:
-    """Fetch a 1080x2120 Flux image from Pollinations AI with exponential backoff retry."""
+    """Fetch a 1080x2120 Flux image from Pollinations AI respecting free-tier 45s pacing."""
+    global _last_pollinations_request_ts
     encoded_prompt = quote(prompt.strip(), safe="")
     url = (
         f"https://image.pollinations.ai/prompt/{encoded_prompt}"
         f"?width={TARGET_WIDTH}&height={POLLINATIONS_HEIGHT}&model=flux&nologo=true&enhance=true&seed={seed}"
     )
-    try:
-        resp = request_with_retry(
-            "GET",
-            url,
-            headers=HTTP_HEADERS,
-            timeout=90,
-            max_attempts=3,
-            base_delay=3.0,
-            max_delay=20.0,
-            label=f"Pollinations seed={seed}",
-        )
-        if resp.status_code != 200:
-            logger.warning("Pollinations HTTP %d pour seed=%d", resp.status_code, seed)
-            return None
-        content_type = resp.headers.get("Content-Type", "").lower()
-        if "image" not in content_type and len(resp.content) < 10_000:
-            logger.warning("Pollinations réponse non-image (%s)", content_type)
-            return None
-        img = Image.open(io.BytesIO(resp.content))
-        img.load()
-        return _fit_to_canvas(img, TARGET_WIDTH, POLLINATIONS_HEIGHT)
-    except Exception as exc:
-        logger.warning("Pollinations échec définitif (seed=%d) : %s", seed, exc)
-        return None
+    headers = dict(HTTP_HEADERS)
+    if POLLINATIONS_API_KEY:
+        headers["Authorization"] = f"Bearer {POLLINATIONS_API_KEY}"
+
+    for attempt in range(1, 4):
+        if not POLLINATIONS_API_KEY and _last_pollinations_request_ts > 0.0:
+            elapsed = time.monotonic() - _last_pollinations_request_ts
+            wait_sec = POLLINATIONS_FREE_INTERVAL_SEC - elapsed
+            if wait_sec > 0.5:
+                logger.info("Quota gratuit Pollinations (1 image / 45s) : pause de %.1fs...", wait_sec)
+                time.sleep(wait_sec)
+
+        try:
+            resp = request_with_retry(
+                "GET",
+                url,
+                headers=headers,
+                timeout=90,
+                max_attempts=2,
+                base_delay=3.0,
+                max_delay=20.0,
+                label=f"Pollinations seed={seed}",
+            )
+            _last_pollinations_request_ts = time.monotonic()
+
+            if resp.status_code == 402:
+                raw_text = (getattr(resp, "text", "") or "").lower()
+                if "free_limit" in raw_text or "retry after" in raw_text:
+                    if attempt < 3:
+                        wait_after = _parse_pollinations_retry_after(resp) + 2.0
+                        logger.warning(
+                            "Pollinations FREE_LIMIT (HTTP 402, tentative %d/3) : attente %.1fs avant nouvel essai...",
+                            attempt,
+                            wait_after,
+                        )
+                        time.sleep(wait_after)
+                        continue
+                logger.warning("Pollinations HTTP 402 définitif pour seed=%d : %s", seed, (getattr(resp, "text", "") or "")[:200])
+                return None
+
+            if resp.status_code != 200:
+                logger.warning("Pollinations HTTP %d pour seed=%d", resp.status_code, seed)
+                return None
+
+            content_type = resp.headers.get("Content-Type", "").lower()
+            if "image" not in content_type and len(resp.content) < 10_000:
+                logger.warning("Pollinations réponse non-image (%s)", content_type)
+                return None
+            img = Image.open(io.BytesIO(resp.content))
+            img.load()
+            return _fit_to_canvas(img, TARGET_WIDTH, POLLINATIONS_HEIGHT)
+        except Exception as exc:
+            logger.warning("Pollinations échec (tentative %d/3, seed=%d) : %s", attempt, seed, exc)
+            if attempt < 3:
+                time.sleep(3.0 * attempt)
+    return None
+
+
+def _search_wikipedia_pageimages(query: str, limit: int = 5) -> list[str]:
+    """Query EN/FR Wikipedia pageimages API for reliable high-res raster images."""
+    urls: list[str] = []
+    seen: set[str] = set()
+    for lang in ("en", "fr"):
+        try:
+            resp = request_with_retry(
+                "GET",
+                f"https://{lang}.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "generator": "search",
+                    "gsrsearch": query,
+                    "gsrlimit": limit,
+                    "prop": "pageimages",
+                    "piprop": "original",
+                    "format": "json",
+                },
+                headers=HTTP_HEADERS,
+                timeout=20,
+                max_attempts=2,
+                label=f"Wikipedia PageImages ({lang})",
+            )
+            if resp.status_code != 200:
+                continue
+            pages = resp.json().get("query", {}).get("pages", {})
+        except Exception as exc:
+            logger.debug("Erreur Wikipedia pageimages (%s) pour '%s': %s", lang, query, exc)
+            continue
+
+        for page in pages.values():
+            orig = page.get("original") or {}
+            img_url = str(orig.get("source", "")).strip()
+            width = int(orig.get("width", 0) or 0)
+            if not img_url or width < 400 or img_url in seen:
+                continue
+            path_part = img_url.split("?")[0].lower()
+            if not path_part.endswith(ALLOWED_IMAGE_EXTENSIONS):
+                continue
+            seen.add(img_url)
+            urls.append(img_url)
+    return urls
 
 
 def _search_wikimedia_urls(query: str, limit: int = 6) -> list[str]:
@@ -227,6 +327,21 @@ def generate_scene_images(
         source_used = "pollinations"
 
         if image is None:
+            logger.info("Fallback Wikipedia pageimages (EN/FR) pour scène %d (%s)...", scene.index, scene.wikimedia_query)
+            page_urls = _search_wikipedia_pageimages(scene.wikimedia_query)
+            if not page_urls:
+                page_urls = _search_wikipedia_pageimages(topic.title)
+            for candidate_url in page_urls:
+                if candidate_url in used_wikimedia_urls:
+                    continue
+                img = _download_image_from_url(candidate_url)
+                if img is not None:
+                    image = img
+                    used_wikimedia_urls.add(candidate_url)
+                    source_used = "wikipedia_pageimages"
+                    break
+
+        if image is None:
             logger.info("Fallback Wikimedia Commons pour scène %d (%s)...", scene.index, scene.wikimedia_query)
             wiki_urls = _search_wikimedia_urls(scene.wikimedia_query)
             if not wiki_urls:
@@ -257,9 +372,6 @@ def generate_scene_images(
         image.save(target_path, format="PNG")
         logger.info("Scène %d sauvegardée (%s, %dx%d) : %s", scene.index, source_used, image.size[0], image.size[1], target_path.name)
         image_paths.append(target_path)
-
-        if idx < len(scenes) - 1:
-            time.sleep(1.2)
 
     return image_paths
 
