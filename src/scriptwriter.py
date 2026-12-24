@@ -129,8 +129,9 @@ def _ensure_prompt_style(prompt: str) -> str:
 
 def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
     raw_scenes = payload.get("scenes", [])
-    if not isinstance(raw_scenes, list) or len(raw_scenes) < 11:
-        raise ValueError(f"Nombre de scènes insuffisant dans la réponse Gemini ({len(raw_scenes)}).")
+    if not isinstance(raw_scenes, list) or len(raw_scenes) < 5:
+        count = len(raw_scenes) if isinstance(raw_scenes, list) else 0
+        raise ValueError(f"Nombre de scènes insuffisant dans la réponse Gemini ({count}).")
 
     scenes: list[Scene] = []
     for idx, item in enumerate(raw_scenes[:16], start=1):
@@ -157,6 +158,8 @@ def _parse_script_payload(payload: dict, topic: Topic) -> VideoScript:
             )
         )
 
+    if len(scenes) < 5:
+        raise ValueError(f"Nombre de scènes valides insuffisant après filtrage ({len(scenes)}).")
     if len(scenes) < 14:
         logger.warning("Le script contient %d scènes (cible 14 à 16).", len(scenes))
 
@@ -259,11 +262,26 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
 }}"""
 
 
+def _request_parsed_script(prompt: str, topic: Topic, temperature: float = 0.8) -> VideoScript:
+    """Call Gemini and parse the returned script payload, retrying on invalid JSON or broken scenes."""
+
+    def _call_and_parse() -> VideoScript:
+        payload = _call_gemini_script(prompt, temperature=temperature)
+        return _parse_script_payload(payload, topic)
+
+    return retry_with_backoff(
+        _call_and_parse,
+        max_attempts=3,
+        base_delay=1.5,
+        should_retry=lambda e: isinstance(e, (json.JSONDecodeError, ValueError)),
+        label="Gemini Script Parse",
+    )
+
+
 def generate_script(topic: Topic) -> VideoScript:
     """Generate a punchy 61-65s monetizable emotional French TikTok script for Velox."""
     logger.info("Rédaction du script Velox (%s) : %s", GEMINI_MODEL, topic.title)
-    payload = _call_gemini_script(_build_base_prompt(topic))
-    script = _parse_script_payload(payload, topic)
+    script = _request_parsed_script(_build_base_prompt(topic), topic)
     word_count = _count_words(script.full_narration)
     logger.info("Script initial généré : %d scènes, %d mots.", len(script.scenes), word_count)
 
@@ -271,16 +289,22 @@ def generate_script(topic: Topic) -> VideoScript:
         logger.info("Ajustement durée/scènes du script (%d mots, %d scènes)...", word_count, len(script.scenes))
         expand_note = (
             f"AJUSTEMENT REQUIS : la tentative précédente faisait {word_count} mots et {len(script.scenes)} scènes. "
-            "Respecte STRICTEMENT 165 à 180 mots et 14 à 16 scènes dynamiques pour tenir exactement entre 61 et 65 secondes."
+            'Tu DOIS obligatoirement renvoyer STRICTEMENT 14 à 16 objets dans le tableau "scenes" et un total de 165 à 180 mots pour tenir entre 61 et 65 secondes.'
         )
-        retry_payload = _call_gemini_script(
+        retry_script = _request_parsed_script(
             _build_base_prompt(topic, target_words="165 à 180", expand_note=expand_note),
+            topic,
             temperature=0.75,
         )
-        retry_script = _parse_script_payload(retry_payload, topic)
         retry_words = _count_words(retry_script.full_narration)
         logger.info("Script ajusté : %d scènes, %d mots.", len(retry_script.scenes), retry_words)
-        if abs(retry_words - 172) < abs(word_count - 172) or (len(script.scenes) < 14 <= len(retry_script.scenes)):
+        orig_ok = len(script.scenes) >= 14
+        retry_ok = len(retry_script.scenes) >= 14
+        if (
+            (retry_ok and not orig_ok)
+            or (retry_ok == orig_ok and abs(retry_words - 172) < abs(word_count - 172))
+            or (not orig_ok and not retry_ok and len(retry_script.scenes) > len(script.scenes))
+        ):
             script = retry_script
 
     return script
@@ -294,11 +318,11 @@ def expand_script_for_duration(script: VideoScript, current_duration: float) -> 
         "Ajoute un peu de suspense et de détails factuels (ton oral/vivant) pour atteindre STRICTEMENT "
         "175 à 188 mots sur 14 à 16 scènes (objectif final : 62 à 64 secondes, strictement > 60 s)."
     )
-    payload = _call_gemini_script(
+    expanded = _request_parsed_script(
         _build_base_prompt(script.topic, target_words="175 à 188", expand_note=expand_note),
+        script.topic,
         temperature=0.75,
     )
-    expanded = _parse_script_payload(payload, script.topic)
     logger.info("Script étendu : %d scènes, %d mots.", len(expanded.scenes), _count_words(expanded.full_narration))
     return expanded
 
@@ -311,10 +335,10 @@ def trim_script_for_duration(script: VideoScript, current_duration: float) -> Vi
         "Resserre légèrement les phrases tout en gardant le hook choc, le rebondissement de milieu de vidéo et l'appel à l'action Velox, "
         "pour atteindre STRICTEMENT 160 à 172 mots sur 14 à 16 scènes (objectif final : 61 à 64 secondes)."
     )
-    payload = _call_gemini_script(
+    trimmed = _request_parsed_script(
         _build_base_prompt(script.topic, target_words="160 à 172", expand_note=trim_note),
+        script.topic,
         temperature=0.7,
     )
-    trimmed = _parse_script_payload(payload, script.topic)
     logger.info("Script resserré : %d scènes, %d mots.", len(trimmed.scenes), _count_words(trimmed.full_narration))
     return trimmed
