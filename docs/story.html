@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Velox — Télécharger la Story HD</title>
+  <style>
+    :root {
+      --bg: #080b12;
+      --card: #121726;
+      --gold: #ffd700;
+      --gold-dark: #d9b600;
+      --text: #f4f6fb;
+      --muted: #9aa4b8;
+      --border: rgba(255, 215, 0, 0.25);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: radial-gradient(circle at top, #171f35 0%, var(--bg) 55%);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      padding: 20px 16px 40px;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-self: center;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 215, 0, 0.14);
+      border: 1px solid var(--border);
+      color: var(--gold);
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      text-align: center;
+      font-size: 21px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .subtitle {
+      margin: 0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    button, a.btn {
+      width: 100%;
+      border: 0;
+      border-radius: 14px;
+      padding: 15px 18px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    button:active, a.btn:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .btn-primary {
+      background: linear-gradient(180deg, var(--gold) 0%, var(--gold-dark) 100%);
+      color: #0b0e14;
+      box-shadow: 0 8px 24px rgba(255, 215, 0, 0.22);
+    }
+    .btn-secondary {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .status {
+      min-height: 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gold);
+      font-weight: 600;
+    }
+    .preview-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+    }
+    .preview-card img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .error-box {
+      background: rgba(255, 90, 90, 0.12);
+      border: 1px solid rgba(255, 90, 90, 0.4);
+      color: #ffd4d4;
+      padding: 16px;
+      border-radius: 14px;
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="brand">VELOX • STORY HD 1080×1920</div>
+    <h1>Prête pour ta Story TikTok</h1>
+    <p class="subtitle">Télécharge l'image directement dans ta galerie (zéro screenshot, qualité HD native).</p>
+
+    <div id="errorBox" class="error-box hidden"></div>
+
+    <div id="contentBox">
+      <div class="actions">
+        <button id="downloadBtn" class="btn-primary" type="button">
+          TÉLÉCHARGER DANS LA GALERIE (HD)
+        </button>
+        <button id="shareBtn" class="btn-secondary hidden" type="button">
+          PARTAGER DIRECTEMENT (TIKTOK)
+        </button>
+      </div>
+      <p id="statusMsg" class="status" role="status"></p>
+      <div class="preview-card">
+        <img id="storyImg" alt="Carte Story Velox" />
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const RAW_BASE = "https://raw.githubusercontent.com/tpro2030-cmd/tiktok-viral-ai/main/docs/stories/";
+      const params = new URLSearchParams(window.location.search);
+      const filename = (params.get("f") || "").trim();
+      const errorBox = document.getElementById("errorBox");
+      const contentBox = document.getElementById("contentBox");
+      const downloadBtn = document.getElementById("downloadBtn");
+      const shareBtn = document.getElementById("shareBtn");
+      const statusMsg = document.getElementById("statusMsg");
+      const storyImg = document.getElementById("storyImg");
+
+      if (!/^[a-zA-Z0-9._-]+\.jpg$/.test(filename)) {
+        contentBox.classList.add("hidden");
+        errorBox.classList.remove("hidden");
+        errorBox.textContent = "Lien de Story invalide ou manquant. Ouvre la page depuis la dernière notification Velox sur ntfy.";
+        return;
+      }
+
+      const rawUrl = RAW_BASE + encodeURIComponent(filename);
+      storyImg.src = rawUrl;
+
+      let cachedBlob = null;
+
+      async function getStoryBlob() {
+        if (cachedBlob) return cachedBlob;
+        const resp = await fetch(rawUrl, { mode: "cors", cache: "no-store" });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const rawBlob = await resp.blob();
+        cachedBlob = rawBlob.type === "image/jpeg" ? rawBlob : new Blob([rawBlob], { type: "image/jpeg" });
+        return cachedBlob;
+      }
+
+      // Reveal native Android Share button when image file sharing is supported
+      try {
+        if (navigator.canShare) {
+          const probe = new File([new Uint8Array([0])], filename, { type: "image/jpeg" });
+          if (navigator.canShare({ files: [probe] })) {
+            shareBtn.classList.remove("hidden");
+          }
+        }
+      } catch (_err) {
+        // Ignore feature-detection errors
+      }
+
+      downloadBtn.addEventListener("click", async () => {
+        downloadBtn.disabled = true;
+        statusMsg.textContent = "Téléchargement HD en cours...";
+        try {
+          const blob = await getStoryBlob();
+          const objUrl = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = objUrl;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+          statusMsg.textContent = "Téléchargé ! Ouvre TikTok → Story → Galerie.";
+        } catch (_err) {
+          statusMsg.textContent = "Ouverture de l'image HD...";
+          window.open(rawUrl, "_blank", "noopener");
+        } finally {
+          downloadBtn.disabled = false;
+        }
+      });
+
+      shareBtn.addEventListener("click", async () => {
+        shareBtn.disabled = true;
+        statusMsg.textContent = "Préparation du partage...";
+        try {
+          const blob = await getStoryBlob();
+          const file = new File([blob], filename, { type: "image/jpeg" });
+          await navigator.share({
+            files: [file],
+            title: "Story Velox",
+          });
+          statusMsg.textContent = "Prêt à publier en Story TikTok !";
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            statusMsg.textContent = "";
+          } else {
+            statusMsg.textContent = "Utilise le bouton « Télécharger dans la galerie ».";
+          }
+        } finally {
+          shareBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

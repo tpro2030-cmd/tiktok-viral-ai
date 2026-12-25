@@ -117,16 +117,27 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
 
-      - name: Commit updated topics history & analytics
+      - name: Commit updated history, analytics & stories
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet data/history.json data/analytics.json || [ -n "$(git status --porcelain data/analytics.json)" ]; then
+          if ! git diff --quiet data/history.json data/analytics.json docs/stories || [ -n "$(git status --porcelain data/analytics.json docs/stories)" ]; then
             git add data/history.json data/analytics.json
-            git commit -m "chore: update processed topics history & analytics [skip ci]"
+            git add -A docs/stories
+            git commit -m "chore: update history, analytics & story cards [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}" || true
             git push
           else
-            echo "Aucun changement dans data/history.json ni data/analytics.json."
+            echo "Aucun changement dans data/history.json, data/analytics.json ni docs/stories."
+          fi
+
+      - name: Push Story Quiz notification (1-tap HD download)
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -f output/pending_story_push.json ]; then
+            python -m src.notifier --send-pending-story output/pending_story_push.json
           fi

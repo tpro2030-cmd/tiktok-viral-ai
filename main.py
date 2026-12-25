@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import shutil
@@ -23,6 +24,8 @@ from src.config import (
     GEMINI_API_KEY,
     HISTORY_FILE,
     OUTPUT_DIR,
+    PENDING_STORY_FILE,
+    STORIES_DIR,
     TAIL_PAD_SEC,
     TARGET_MIN_DURATION_SEC,
     TIKTOK_PRIVACY_LEVEL,
@@ -131,6 +134,51 @@ def _pick_image_background(scene_assets: list[Path]) -> Path:
         if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") and path.exists():
             return path
     return scene_assets[0]
+
+
+def _publish_story_to_docs(story_path: Path, max_keep: int = 12) -> str:
+    """Copy Story JPEG into docs/stories for permanent 1-tap HD download and prune oldest cards."""
+    STORIES_DIR.mkdir(parents=True, exist_ok=True)
+    dest = STORIES_DIR / story_path.name
+    shutil.copy2(story_path, dest)
+
+    existing = sorted(
+        (p for p in STORIES_DIR.glob("*.jpg") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for old_file in existing[max_keep:]:
+        try:
+            old_file.unlink()
+        except OSError:
+            pass
+    return dest.name
+
+
+def _queue_pending_story_push(
+    filename: str,
+    cover_title: str,
+    story_question: str,
+    queue_path: Path = PENDING_STORY_FILE,
+) -> None:
+    """Queue a Story push to be sent after GitHub Actions commits & pushes docs/stories."""
+    queue_path.parent.mkdir(parents=True, exist_ok=True)
+    items: list[dict[str, str]] = []
+    if queue_path.exists():
+        try:
+            raw = json.loads(queue_path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                items = [x for x in raw if isinstance(x, dict)]
+        except (json.JSONDecodeError, OSError):
+            items = []
+    items.append(
+        {
+            "filename": filename,
+            "cover_title": cover_title,
+            "story_question": story_question,
+        }
+    )
+    queue_path.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _produce_single_video(
@@ -331,11 +379,19 @@ def _produce_single_video(
         publish_note=pub_status,
     )
     if story_path.exists():
-        send_story_image_notification(
-            image_path=story_path,
-            cover_title=script.cover_title,
-            story_question=script.story_question,
-        )
+        try:
+            published_name = _publish_story_to_docs(story_path)
+            if os.getenv("GITHUB_ACTIONS", "").lower() == "true":
+                _queue_pending_story_push(published_name, script.cover_title, script.story_question)
+                logger.info("Carte Story préparée pour push ntfy HD après git push : %s", published_name)
+            else:
+                send_story_image_notification(
+                    image_path=story_path,
+                    cover_title=script.cover_title,
+                    story_question=script.story_question,
+                )
+        except Exception as exc:
+            logger.warning("Erreur préparation notification Story (%s).", type(exc).__name__)
 
     return True, mp4_path, f"{qa.duration:.1f}s | {qa.width}x{qa.height} | {qa.file_size_mb:.2f} Mo | {pub_status}"
 
@@ -392,6 +448,8 @@ def main() -> int:
         shutil.rmtree(WORK_DIR, ignore_errors=True)
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    if PENDING_STORY_FILE.exists():
+        PENDING_STORY_FILE.unlink(missing_ok=True)
 
     # 0. TikTok Display API analytics sync & AI auto-optimization brief (graceful if scopes pending)
     analytics_data = sync_tiktok_analytics(ANALYTICS_FILE, HISTORY_FILE)

@@ -238,3 +238,96 @@ def send_analytics_digest(title: str, body: str) -> bool:
         label="ntfy-digest",
         success_msg="Bilan quotidien Velox envoyé sur le téléphone via ntfy.",
     )
+
+
+def send_story_link_notification(
+    filename: str,
+    cover_title: str,
+    story_question: str,
+    repo: str = "",
+) -> bool:
+    """Send a Story Quiz notification with inline preview + 1-tap HD gallery download button."""
+    topic, server = _resolve_ntfy_target()
+    clean_name = (filename or "").strip()
+    if not topic or not clean_name:
+        logger.info("Envoi lien Story ignoré (NTFY_TOPIC ou nom de fichier absent).")
+        return False
+
+    repo_slug = (repo or os.getenv("GITHUB_REPOSITORY", "") or "tpro2030-cmd/tiktok-viral-ai").strip()
+    if "/" in repo_slug:
+        owner, repo_name = repo_slug.split("/", 1)
+    else:
+        owner, repo_name = "tpro2030-cmd", "tiktok-viral-ai"
+
+    raw_url = f"https://raw.githubusercontent.com/{owner}/{repo_name}/main/docs/stories/{clean_name}"
+    page_url = f"https://{owner}.github.io/{repo_name}/story.html?f={clean_name}"
+
+    body = (
+        "Appuie sur « Telecharger HD » pour enregistrer l'image directement dans ta galerie "
+        f"(sans screen) !\n\nQuestion Story : {(story_question or '').strip()}"
+    ).strip()
+
+    headers = {
+        "User-Agent": HTTP_HEADERS["User-Agent"],
+        "Content-Type": "text/plain; charset=utf-8",
+        "Title": _sanitize_http_header(f"Story Velox prete - {cover_title}") or "Story Velox prete",
+        "Attach": raw_url,
+        "Filename": _sanitize_http_header(clean_name, max_len=60) or "velox_story.jpg",
+        "Click": page_url,
+        "Actions": f"view, Telecharger HD, {page_url}, clear=false; view, Ouvrir image, {raw_url}, clear=false",
+        "Tags": "sparkles,camera",
+        "Priority": "default",
+    }
+    return _send_ntfy_request(
+        "POST",
+        f"{server}/{topic}",
+        body.encode("utf-8"),
+        headers,
+        timeout=15.0,
+        label="ntfy-story-link",
+        success_msg="Carte Story Velox (bouton Telecharger HD) envoyée via ntfy.",
+    )
+
+
+def _cli() -> int:
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser(description="Velox ntfy notification CLI")
+    parser.add_argument(
+        "--send-pending-story",
+        type=str,
+        default="",
+        help="Chemin vers pending_story_push.json à envoyer après git push.",
+    )
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s", datefmt="%H:%M:%S")
+
+    if not args.send_pending_story:
+        return 0
+
+    queue_path = Path(args.send_pending_story)
+    if not queue_path.exists():
+        logger.info("Aucun fichier pending story trouvé (%s).", queue_path)
+        return 0
+
+    try:
+        raw = json.loads(queue_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.warning("Impossible de lire %s (%s).", queue_path, type(exc).__name__)
+        return 0
+
+    items = [raw] if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        send_story_link_notification(
+            filename=str(item.get("filename", "")),
+            cover_title=str(item.get("cover_title", "")),
+            story_question=str(item.get("story_question", "")),
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())

@@ -25,6 +25,8 @@ ASSETS_DIR: Path = BASE_DIR / "assets"
 FONTS_DIR: Path = ASSETS_DIR / "fonts"
 OUTPUT_DIR: Path = BASE_DIR / "output"
 WORK_DIR: Path = BASE_DIR / "work"
+STORIES_DIR: Path = BASE_DIR / "docs" / "stories"
+PENDING_STORY_FILE: Path = OUTPUT_DIR / "pending_story_push.json"
 
 # Secrets / API keys
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
