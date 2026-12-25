@@ -157,5 +157,14 @@
     "source": "youtube_viral",
     "created_at": "2026-12-25T11:15:18.976355+00:00",
     "youtube_video_id": "QXsByR4KqMk"
+  },
+  {
+    "slug": "ce-que-l-ecole-vous-a-cache-sur-les-maths",
+    "title": "Ce que l'école vous a caché sur les maths",
+    "category": "Faits cachés",
+    "source_url": "https://www.youtube.com/watch?v=cxlJOZAjYlA",
+    "source": "youtube_viral",
+    "created_at": "2026-12-25T17:05:10.056898+00:00",
+    "youtube_video_id": "cxlJOZAjYlA"
   }
 ]

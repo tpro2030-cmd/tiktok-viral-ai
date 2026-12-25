@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-25T11:10:02.761234+00:00",
+  "updated_at": "2026-12-25T17:02:21.967643+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261224",
   "account": {
     "display_name": "Velox",
     "follower_count": 5,
     "following_count": 14,
-    "likes_count": 47,
-    "video_count": 4
+    "likes_count": 50,
+    "video_count": 5
   },
   "snapshots": [
     {
@@ -20,9 +20,9 @@
     {
       "date": "2026-12-25",
       "followers": 5,
-      "likes_total": 47,
-      "video_count": 4,
-      "avg_views": 234.5
+      "likes_total": 50,
+      "video_count": 5,
+      "avg_views": 209.2
     }
   ],
   "videos": [
@@ -32,12 +32,12 @@
       "duration": 62,
       "bucket": "long",
       "create_time": 1798112667,
-      "view_count": 235,
+      "view_count": 238,
       "like_count": 14,
       "comment_count": 0,
       "share_count": 0,
-      "score": 403.0,
-      "engagement_rate": 0.0596,
+      "score": 406.0,
+      "engagement_rate": 0.0588,
       "category": ""
     },
     {
@@ -60,12 +60,12 @@
       "duration": 40,
       "bucket": "short",
       "create_time": 1798154259,
-      "view_count": 236,
-      "like_count": 2,
+      "view_count": 237,
+      "like_count": 3,
       "comment_count": 0,
       "share_count": 0,
-      "score": 260.0,
-      "engagement_rate": 0.0085,
+      "score": 273.0,
+      "engagement_rate": 0.0127,
       "category": "Psychologie"
     },
     {
@@ -80,6 +80,20 @@
       "share_count": 0,
       "score": 245.0,
       "engagement_rate": 0.0043,
+      "category": "Psychologie"
+    },
+    {
+      "id": "7723206142179970337",
+      "title": "Cette technique de manipulation psychologique force n'importe qui à tout dire sans s'en rendre compte. As-tu déjà subi ç",
+      "duration": 40,
+      "bucket": "short",
+      "create_time": 1798199065,
+      "view_count": 104,
+      "like_count": 2,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 128.0,
+      "engagement_rate": 0.0192,
       "category": "Psychologie"
     }
   ]
