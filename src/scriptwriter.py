@@ -14,9 +14,9 @@ from src.topic_selector import Topic
 logger = logging.getLogger(__name__)
 
 PHOTOREALISTIC_STYLE = (
-    "ultra-realistic cinematic photography, shot on 35mm lens, "
-    "dramatic lighting, moody shadows, hyper-detailed, 8k, "
-    "vertical 9:16 composition, no text, no watermark"
+    "ultra-realistic cinematic live-action film still, real human actor, shot on 35mm lens, "
+    "shallow depth of field, warm moody cinematic lighting, natural film grain, "
+    "hyper-detailed, 8k, vertical 9:16 composition, no text, no watermark"
 )
 _FORBIDDEN_STYLE_RE = re.compile(
     r"\b(?:cartoon|anime|illustration|illustrated|oil painting|painting|drawing|sketch|watercolor|3d render|comic)\b",
@@ -49,6 +49,7 @@ class VideoScript:
     story_question: str = ""
     story_option_a: str = ""
     story_option_b: str = ""
+    character_bible: str = ""
 
 
 def _strip_json_fences(raw_text: str) -> str:
@@ -101,7 +102,7 @@ def _normalize_hashtags(tags: list[str]) -> list[str]:
         if key not in seen:
             seen.add(key)
             result.append(tag)
-    for default_tag in ("#velox", "#insolite", "#viral", "#tech", "#mystere", "#pourtoi"):
+    for default_tag in ("#velox", "#histoiredevie", "#emotion", "#rupture", "#veritedevie", "#pourtoi"):
         if len(result) >= 6:
             break
         if default_tag not in seen:
@@ -119,10 +120,10 @@ def _ensure_prompt_style(prompt: str) -> str:
 
     lower = cleaned.lower()
     additions: list[str] = []
-    if "ultra-realistic cinematic photography" not in lower:
+    if "live-action film still" not in lower:
         additions.append(PHOTOREALISTIC_STYLE)
     else:
-        for req in ("shot on 35mm lens", "dramatic lighting", "moody shadows", "hyper-detailed", "8k", "9:16", "no text", "no watermark"):
+        for req in ("real human actor", "shot on 35mm lens", "warm moody cinematic lighting", "hyper-detailed", "8k", "9:16", "no text", "no watermark"):
             if req not in lower:
                 additions.append(req)
     if additions:
@@ -142,17 +143,24 @@ def _parse_script_payload(
         count = len(raw_scenes) if isinstance(raw_scenes, list) else 0
         raise ValueError(f"Nombre de scènes insuffisant dans la réponse Gemini ({count}).")
 
+    character_bible = str(payload.get("character_bible", "") or "").strip()
+
     scenes: list[Scene] = []
     for idx, item in enumerate(raw_scenes[:max_scenes], start=1):
         if not isinstance(item, dict):
             continue
         narration = _clean_narration(str(item.get("narration", "")))
         raw_prompt = str(item.get("visual_prompt", "")).strip()
-        visual_prompt = (
-            _ensure_prompt_style(raw_prompt)
-            if raw_prompt
-            else f"Dramatic real-world scene illustrating {topic.title}, {PHOTOREALISTIC_STYLE}"
-        )
+        if raw_prompt:
+            if character_bible and len(raw_prompt) < 40:
+                raw_prompt = f"{character_bible}, {raw_prompt}"
+            visual_prompt = _ensure_prompt_style(raw_prompt)
+        elif character_bible:
+            visual_prompt = _ensure_prompt_style(
+                f"{character_bible}, cinematic emotional scene illustrating {topic.title}"
+            )
+        else:
+            visual_prompt = f"Emotional live-action cinema scene illustrating {topic.title}, {PHOTOREALISTIC_STYLE}"
         wiki_query = str(item.get("wikimedia_query", "") or topic.title).strip()
         stock_query = str(item.get("stock_video_query", "") or wiki_query).strip()
         if not narration:
@@ -176,7 +184,7 @@ def _parse_script_payload(
     cover_title = str(payload.get("cover_title", topic.title)).strip()
     cover_subtitle = str(payload.get("cover_subtitle", "C'EST COMPLETEMENT FOU")).strip()
     tiktok_description = str(
-        payload.get("tiktok_description", f"{topic.title}. Tu en penses quoi ?")
+        payload.get("tiktok_description", f"{topic.title}. Tu te reconnais ?")
     ).strip()
     hashtags = _normalize_hashtags(payload.get("hashtags", []) if isinstance(payload.get("hashtags"), list) else [])
     if hashtags and tiktok_description:
@@ -191,11 +199,11 @@ def _parse_script_payload(
     story_option_a = _clean_narration(str(raw_quiz.get("option_a", "") or "")).strip()[:28]
     story_option_b = _clean_narration(str(raw_quiz.get("option_b", "") or "")).strip()[:28]
     if not story_question:
-        story_question = f"Tu connaissais ce secret : {cover_title} ?"[:75]
+        story_question = "Tu te reconnais dans cette histoire ?"
     if not story_option_a:
-        story_option_a = "OUI, JE SAVAIS"
+        story_option_a = "OUI, TELLEMENT"
     if not story_option_b:
-        story_option_b = "NON, CHOQUE"
+        story_option_b = "PAS DU TOUT"
 
     return VideoScript(
         topic=topic,
@@ -208,6 +216,7 @@ def _parse_script_payload(
         story_question=story_question,
         story_option_a=story_option_a,
         story_option_b=story_option_b,
+        character_bible=character_bible,
     )
 
 
@@ -255,45 +264,47 @@ def _build_base_prompt(
     max_sc = int(profile["max_scenes"])
     format_tag = "format court ultra-nerveux" if video_format == "short" else "format monétisable TikTok > 1 minute"
     opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
-    return f"""Tu es le scénariste viral de la chaîne TikTok faceless « {CHANNEL_NAME} ».
-Raconte ce fait viral en français naturel, percutant et émotionnel, comme si tu confiais une info hallucinante à un ami.
-Reste 100 % fidèle aux faits ci-dessous (ne rien inventer).
+    return f"""Tu es le scénariste cinéma et voix-off intime de la chaîne TikTok « {CHANNEL_NAME} ».
+Raconte une **micro-histoire humaine bouleversante** ou une **vérité de vie crue et sincère** en français naturel, posé et chaleureux — comme un confident la nuit qui met des mots justes sur ce que les gens vivent en silence.
 
 CATÉGORIE : {topic.category}
 SUJET : {topic.title}
-ANGLE : {topic.angle}
-FAITS SOURCE :
+ÉMOTION / ANGLE : {topic.angle}
+SITUATION DE DÉPART :
 {topic.context_facts}
 {opt_section}
 {expand_note}
 
-RÈGLES DE NARRATION & RÉTENTION VIRALE (PRIORITÉ ABSOLUE) :
-- **ZÉRO ton encyclopédique, scolaire ou robotique.** Parle de façon orale, vive, directe et naturelle.
-- **0–2 s : Hook stop-scroll (Scène 1)** : balance immédiatement le détail le plus fou ou une curiosité irrésistible ! INTERDICTION de dire « Bonjour », « Saviez-vous que » ou « Dans cette vidéo ».
-- **Milieu de vidéo ({profile['twist_window']}) : pic de rétention / rebondissement** : relance l'attention avec un twist ou une escalade + micro-promesse anti-swipe (ex. « Reste bien jusqu'à la fin, le dernier détail change tout... » ou « C'est pour ce genre de dossier que les gens suivent {CHANNEL_NAME}... »).
-- Rythme rapide, phrases courtes, questions rhétoriques, pauses expressives avec `...`, ponctuation vivante (`!`, `?`).
-- **Dernière scène : double déclencheur engagement + abonnement série** : termine par une question courte qui donne envie de commenter/enregistrer + un appel à l'action orienté série pour suivre **{CHANNEL_NAME}** (ex. « Tu connaissais ce secret ? Dis-le en commentaire et abonne-toi à {CHANNEL_NAME} pour ne pas rater le prochain dossier ! »).
+RÈGLES DE NARRATION ÉMOTIONNELLE & RÉTENTION (PRIORITÉ ABSOLUE) :
+- **ZÉRO ton robotique, moralisateur ou cliché** (interdit : « N'abandonne jamais », « Crois en toi », « Bonjour », « Découvre comment », « Ce secret va changer ta vie »).
+- **Personnages réels & micro-histoire en 3 temps :**
+  1. **0–2 s (Scène 1) — Accroche émotionnelle brute immédiate :** plonge directement dans une scène humaine forte ou une vérité qui serre le cœur (ex. « Il est 2 h du matin. Lucas regarde son téléphone qui ne vibre plus… » ou « Le plus dur quand quelqu'un t'abandonne, ce n'est pas son absence… »).
+  2. **Milieu de vidéo ({profile['twist_window']}) — Bascule / prise de conscience :** le tournant où le silence, la rupture ou la déception révèle une vérité profonde ou une force tranquille.
+  3. **Dernière scène — Double déclencheur enregistrement + commentaire sincère + abonnement :** termine par une invitation authentique qui pousse à sauvegarder, partager et répondre (ex. « Enregistre cette vidéo pour les soirs où tu doutes… et si tu traverses ça en ce moment, laisse un mot en commentaire et abonne-toi à {CHANNEL_NAME}. »).
+- Phrases courtes, respiration naturelle avec `...`, émotion vraie, ponctuation douce mais vivante (`!`, `?`).
 
 EXIGENCES TECHNIQUES STRICTES :
-1. Durée parlée cible (débit +5%) : **{dur_min} à {dur_max} secondes** ({format_tag}) → total STRICT de **{words_label} mots**.
-2. Découpage en **{min_sc} à {max_sc} scènes** dynamiques ({profile['sec_per_scene']} secondes par visuel).
-3. Pour chaque scène :
+1. Durée parlée cible (voix calme `-2%`) : **{dur_min} à {dur_max} secondes** ({format_tag}) → total STRICT de **{words_label} mots**.
+2. Découpage en **{min_sc} à {max_sc} scènes** cinématographiques ({profile['sec_per_scene']} secondes par plan).
+3. **`character_bible` (cohérence d'acteur/personnage) :** décris en ANGLAIS le personnage principal récurrent (âge, apparence, vêtements, regard, ambiance lumineuse — ex: `27-year-old European man in a dark wool coat, tired expressive eyes, soft rainy night cinema lighting`). Réutilise cette même description dans les `visual_prompt` où le personnage apparaît !
+4. Pour chaque scène :
    - `narration` : texte EXACT lu par la voix off en français ({profile['words_per_scene']} mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji.
-   - `visual_prompt` : prompt en ANGLAIS ultra-détaillé, synchronisé avec la phrase, incluant exactement : `{PHOTOREALISTIC_STYLE}`. INTERDICTION du style dessin, cartoon, anime ou peinture.
-   - `wikimedia_query` : 2 à 4 mots-clés factuels en anglais/français pour image fallback.
-   - `stock_video_query` : 2 à 3 mots-clés visuels simples en ANGLAIS pour recherche vidéo verticale HD (ex: `deep ocean dark`, `microchip lab`, `rocket launch night`).
-4. Métadonnées TikTok optimisées :
-   - `cover_title` : **2 à 4 mots chocs ultra-courts (max 24 caractères)** en français, conçus pour ressortir immédiatement en miniature sur la grille TikTok (ex: `LE SECRET DU REGARD`, `PIÈGE MENTAL CACHÉ`, `ARRÊTÉ PAR UN OISEAU`).
-   - `cover_subtitle` : 4 à 7 mots intriguants en français.
-   - `tiktok_description` : 1 à 2 phrases virales + question qui déclenche les commentaires (ne mets PAS de hashtags ici).
-   - `hashtags` : 6 à 9 hashtags français pertinents commençant par `#` (inclure `#velox`).
-5. Story interactive TikTok (`story_quiz`, zéro emoji) :
-   - `question` : question courte, clivante ou intrigante liée à la vidéo (max 65 caractères, en français).
-   - `option_a` : choix A court et percutant (max 22 caractères).
-   - `option_b` : choix B court et percutant (max 22 caractères).
+   - `visual_prompt` : plan cinéma en ANGLAIS montrant de **vrais acteurs humains** vivant l'émotion de la phrase (reprenant le personnage de `character_bible`), incluant exactement : `{PHOTOREALISTIC_STYLE}`. INTERDICTION du style dessin, cartoon, anime ou peinture.
+   - `wikimedia_query` : 2 à 4 mots-clés d'ambiance humaine/urbaine en anglais.
+   - `stock_video_query` : 2 à 3 mots-clés simples en ANGLAIS ciblant de **vrais acteurs filmés** pour Coverr HD (ex: `sad man window rain`, `lonely woman city night`, `couple arguing silhouette`, `man walking alone dusk`, `woman crying dark room`, `person sunrise ocean peace`, `emotional portrait close up`).
+5. Métadonnées TikTok optimisées :
+   - `cover_title` : **2 à 4 mots chocs ultra-courts (max 24 caractères)** en français, émouvants et lisibles en miniature (ex: `TROP GENTIL POUR EUX`, `2H DU MATIN SEUL`, `LA FIN DU SILENCE`).
+   - `cover_subtitle` : 4 à 7 mots vrais en français.
+   - `tiktok_description` : 1 à 2 phrases sincères + question qui touche et donne envie de commenter (ne mets PAS de hashtags ici).
+   - `hashtags` : 6 à 9 hashtags français pertinents commençant par `#` (inclure `#velox`, `#histoiredevie` ou `#emotion`).
+6. Story interactive TikTok (`story_quiz`, zéro emoji) :
+   - `question` : question émotionnelle clivante/sincère liée à la vidéo (max 65 caractères, en français, ex: `Tu pardonnes une trahison ou tu coupes tout ?`).
+   - `option_a` : choix A court (max 22 caractères, ex: `JE PARDONNE`).
+   - `option_b` : choix B court (max 22 caractères, ex: `JE COUPE TOUT`).
 
 Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
 {{
+  "character_bible": "...",
   "cover_title": "...",
   "cover_subtitle": "...",
   "scenes": [
@@ -305,7 +316,7 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
     }}
   ],
   "tiktok_description": "...",
-  "hashtags": ["#velox", "#insolite", "#viral"],
+  "hashtags": ["#velox", "#histoiredevie", "#emotion"],
   "story_quiz": {{
     "question": "...",
     "option_a": "...",

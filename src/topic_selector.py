@@ -25,14 +25,14 @@ from src.http_retry import is_retryable_api_error, request_with_retry, retry_wit
 logger = logging.getLogger(__name__)
 
 VIRAL_SEARCH_QUERIES: tuple[tuple[str, str], ...] = (
-    ("Psychologie", "dark psychology trick facts #shorts"),
-    ("Mystères", "unexplained real mystery creepy #shorts"),
-    ("Histoire secrète", "hidden history untold truth #shorts"),
-    ("Espace & Science", "terrifying space discovery nasa #shorts"),
-    ("Océans & Mystères", "deep ocean terrifying discovery #shorts"),
-    ("Psychologie", "body language secret psychology #shorts"),
-    ("Faits cachés", "facts school never taught you #shorts"),
-    ("Science & Mystères", "insane science mystery fact #shorts"),
+    ("Rupture & Amour", "heartbreak breakup moving on emotional truth #shorts"),
+    ("Solitude & Silence", "feeling lonely nobody checks on you life truth #shorts"),
+    ("Histoires de vie", "emotional short life story moral lesson #shorts"),
+    ("Déception & Respect", "being too nice people take advantage respect yourself #shorts"),
+    ("Force mentale", "overcoming hard times pain resilience advice #shorts"),
+    ("Amour & Sacrifice", "silent sacrifices loyalty love reality #shorts"),
+    ("Guérison & Bonheur", "healing after heartbreak finding peace happiness #shorts"),
+    ("Relations & Vérité", "letting go someone you love emotional #shorts"),
 )
 
 
@@ -435,27 +435,46 @@ def _ask_gemini_for_topics(
         excluded_titles.extend(extra_excluded)
     excluded_block = "\n".join(f"- {t}" for t in excluded_titles[-80:]) or "- (aucun)"
 
+    recent_cats = [
+        str(item.get("category", "")).strip()
+        for item in history[-2:]
+        if isinstance(item, dict) and item.get("category")
+    ]
+    anti_repeat_note = (
+        f"ANTI-RÉPÉTITION : évite de reprendre exactement le même sous-thème que les 2 dernières vidéos ({', '.join(recent_cats)})."
+        if recent_cats
+        else ""
+    )
+
     if youtube_trends:
         trend_lines = "\n".join(
             f"- [ID={v['video_id']}] ({v['category']}, {v['views']:,} vues) {v['title']} — {v['description']}"
             for v in youtube_trends[:20]
         )
         source_block = (
-            "TENDANCES VIRALES MONDIALES DÉTECTÉES SUR YOUTUBE (derniers 14 jours) :\n"
+            "INSPIRATIONS ÉMOTIONNELLES DÉTECTÉES SUR YOUTUBE (derniers 14 jours) :\n"
             + trend_lines
-            + "\n\nSélectionne les 6 tendances les plus captivantes et vérifiables (remplis `youtube_video_id` avec l'ID exact correspondant)."
+            + "\n\nSélectionne ou adapte les 6 thèmes les plus touchants, humains et universels (remplis `youtube_video_id` avec l'ID exact si tu t'en inspires directement, sinon laisse vide)."
         )
     else:
         source_block = (
-            "Aucune tendance YouTube disponible : propose 6 sujets viraux mondiaux RÉELS et vérifiables "
-            "(psychologie sombre/langage corporel, mystères inexpliqués, histoire secrète, faits cachés, découvertes espace & science). "
+            "Aucune tendance YouTube disponible : propose 6 idées originales et profondément humaines "
+            "(rupture, solitude, abandon, déception, sacrifices silencieux, force mentale, guérison, bonheur après l'épreuve). "
             "Laisse `youtube_video_id` vide."
         )
 
     opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
 
-    prompt = f"""Tu es le directeur éditorial de la chaîne TikTok faceless « {CHANNEL_NAME} ».
-Ta ligne éditoriale (forte conversion abonnés) : des dossiers courts à très forte rétention centrés sur **Psychologie, Mystères, Histoire secrète, Faits cachés, Espace & Science**.
+    prompt = f"""Tu es le directeur éditorial de la chaîne TikTok « {CHANNEL_NAME} ».
+NOUVELLE LIGNE ÉDITORIALE (fort engagement, enregistrements, commentaires sincères & abonnements) :
+Des **micro-histoires humaines** et des **vérités de vie profondément touchantes** dans lesquelles tout le monde peut se reconnaître :
+**Rupture & Amour, Solitude & Silence, Histoires de vie, Déception & Respect, Force mentale, Amour & Sacrifice, Guérison & Bonheur, Relations & Vérité.**
+
+RÈGLES ÉDITORIALES STRICTES :
+- **Au moins 3 des 6 propositions** doivent être de vraies **micro-histoires vivantes** portées par un personnage réaliste du quotidien (ex. Lucas, Camille, Yanis, Inès, Thomas, Lina, Mehdi, Sarah...).
+- **ZÉRO citation cliché ou creuse** (interdit : « N'abandonne jamais », « Crois en tes rêves », « Sois fort »). Parle de situations vraies, concrètes, qui serrent le cœur ou donnent envie de réagir.
+- **ZÉRO sujet hors-ligne** (interdit : maths, astuces d'école, histoire ancienne, espace, ou « manipulation psychologique noire » abstraite).
+{anti_repeat_note}
 
 {source_block}
 {opt_section}
@@ -466,11 +485,11 @@ Réponds UNIQUEMENT en JSON valide respectant exactement cette structure :
 {{
   "candidates": [
     {{
-      "title": "Titre viral accrocheur en français (5 à 10 mots)",
-      "category": "Psychologie | Mystères | Histoire secrète | Faits cachés | Espace & Science",
-      "angle": "L'angle choc et émotionnel en 1 à 2 phrases pour captiver en 2 secondes",
-      "facts_summary": "3 à 5 phrases factuelles précises en français pour ancrer le script sans rien inventer",
-      "search_query": "2 à 4 mots-clés pour enrichissement Wikipedia optionnel",
+      "title": "Titre intime et accrocheur en français (5 à 10 mots)",
+      "category": "Rupture & Amour | Solitude & Silence | Histoires de vie | Déception & Respect | Force mentale | Amour & Sacrifice | Guérison & Bonheur | Relations & Vérité",
+      "angle": "L'émotion brute et la prise de conscience en 1 à 2 phrases pour captiver dès la 1re seconde",
+      "facts_summary": "3 à 5 phrases décrivant la situation humaine réaliste, le tournant émotionnel et la leçon de vie (sans cliché)",
+      "search_query": "2 à 4 mots-clés d'ambiance (ex: loneliness city night, heartbreak rain)",
       "youtube_video_id": "ID exact de la vidéo YouTube source ou chaîne vide"
     }}
   ]

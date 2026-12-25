@@ -144,12 +144,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # Frame-0 clickable thumbnail card (0.00s -> 1.90s, NO fade-in so Frame 0 is 100% opaque!)
     clean_title = cover_title.strip()
     if episode_number is not None and episode_number > 0:
-        badge_text = f"DOSSIER {CHANNEL_NAME.upper()} #{episode_number}"
+        badge_text = f"HISTOIRE {CHANNEL_NAME.upper()} #{episode_number}"
         events.append(
             f"Dialogue: 1,0:00:00.00,0:00:01.90,HookBadge,,0,0,0,,{{\\fad(0,250)}}{escape_ass_text(badge_text)}"
         )
     elif clean_title:
-        badge_text = f"DOSSIER {CHANNEL_NAME.upper()}"
+        badge_text = f"HISTOIRE {CHANNEL_NAME.upper()}"
         events.append(
             f"Dialogue: 1,0:00:00.00,0:00:01.90,HookBadge,,0,0,0,,{{\\fad(0,250)}}{escape_ass_text(badge_text)}"
         )

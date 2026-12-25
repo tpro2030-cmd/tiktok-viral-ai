@@ -145,7 +145,7 @@ def _compute_adjusted_rate(current_rate: str, current_duration: float, target_du
         pct = 0
     current_factor = max(0.5, 1.0 + pct / 100.0)
     needed_factor = current_factor * (current_duration / max(1.0, target_duration))
-    new_pct = max(-8, min(15, int(round((needed_factor - 1.0) * 100.0))))
+    new_pct = max(-10, min(10, int(round((needed_factor - 1.0) * 100.0))))
     return f"{new_pct:+d}%"
 
 

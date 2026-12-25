@@ -1,19 +1,20 @@
 # Velox — Pipeline TikTok Faceless Automatisé (GitHub Actions)
 
-Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Actions** pour la chaîne TikTok faceless **« Velox »** : sourcing viral mondial, script émotionnel de **61–65 s (monétisable TikTok Creator Rewards, ≥ 1 min)**, voix off expressive avec timestamps natifs, visuels sans filigrane (priorité **Coverr HD** avec bascule automatique sans arrêt vers le rendu boosté **Pollinations AI**), sous-titres viraux **Montserrat-Black** et publication automatique via **TikTok Content Posting API v2** (avec rafraîchissement OAuth automatique et fallback brouillon).
+Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Actions** pour la chaîne TikTok **« Velox »** : micro-histoires humaines & vérités de vie (ruptures, solitude, déception, force mentale, guérison) avec **acteurs réels (Coverr HD)** et **personnages récurrents (`character_bible`)**, voix off intime **RemyMultilingualNeural**, piano cinématique mélancolique, sous-titres **Montserrat-Black**, auto-optimisation sur vraies stats TikTok, **Story Quiz téléchargeable en HD en 1 clic** et publication automatique **TikTok Content Posting API v2**.
 
 ## Architecture
 
 | Étape | Technologie | Détails |
 | --- | --- | --- |
-| Sourcing viral mondial | YouTube Data API v3 + Gemini | Détection des Shorts viraux mondiaux (faits insolites, tech, mystères, records, actus virales) triés par vues + déduplication `data/history.json` |
-| Script émotionnel (61–65 s) | `gemini-3.5-flash-lite` | Hook choc dès les 2 premières secondes, ton oral humain, 14–16 scènes (165–180 mots), CTA subtil, prompts visuels EN, titre & hashtags optimisés |
-| Voix off & synchronisation | `edge-tts` (`fr-FR-HenriNeural` / fallback `Denise` & `Remy`) | Débit ajusté dynamiquement vers `62,5 s`, pitch `+2Hz`, capture native `WordBoundary` pour sous-titres ultra-précis (sans Whisper) |
-| Visuels animés & IA | Hybride **Coverr / Pixabay / Pexels HD Video** + fallback auto **Pollinations AI** (`flux`, `1080×2120`) + Wikipedia | Priorité aux vrais clips HD **Coverr** ; si quota/erreur (`401/402/403/429` ou erreurs consécutives), bascule automatique sans arrêt sur Pollinations AI + 6 mouvements caméra dynamiques + hook punch-in |
-| Sound design & montage | `sound_designer.py` (100 % gratuit, zéro droits d'auteur) + FFmpeg + `Montserrat-Black.ttf` | Musique d'ambiance suspense, boom sub-bass à 0 s, whooshes sur chaque transition, impact milieu vidéo, **barre de rétention dorée animée**, Ken Burns, `xfade`, sous-titres `Montserrat-Black`, `-14 LUFS`, outro musical auto si besoin pour `≥ 61 s` |
-| Contrôle Qualité | `ffprobe` | Vérifie `1080×1920`, `h264`, `aac`, piste audio valide et durée monétisable `≥ 60,5 s` (alerte douce > `65,5 s`, erreur > `72 s`) |
-| Publication TikTok v2 | Content Posting API v2 | Refresh OAuth automatique (`/v2/oauth/token/`), Direct Post (`/v2/post/publish/video/init/`, `SELF_ONLY` par défaut en Sandbox), fallback automatique brouillon Inbox (`/v2/post/publish/inbox/video/init/`), suivi de statut |
-| Résilience | `src/http_retry.py` | Backoff exponentiel + jitter sur 429/5xx/timeouts pour Gemini, YouTube, Pollinations, Wikimedia et TikTok |
+| Sourcing émotionnel | YouTube Data API v3 + Gemini | 8 piliers humains (*Rupture & Amour, Solitude & Silence, Histoires de vie, Déception & Respect, Force mentale, Amour & Sacrifice, Guérison & Bonheur, Relations & Vérité*) + anti-répétition + déduplication `data/history.json` |
+| Micro-histoires & personnages | `gemini-3.5-flash-lite` | `character_bible` récurrent, accroche brute 0–2 s, tournant émotionnel, déclencheur enregistrement/commentaire, requêtes acteurs réels EN, carte `story_quiz` |
+| Voix off intime & synchro | `edge-tts` (`fr-FR-RemyMultilingualNeural` / fallback `Henri` & `Vivienne`) | Débit posé (`-2%`, pitch `-3Hz`), ajustement doux `[-10%, +10%]`, capture native `WordBoundary` |
+| Visuels cinéma & acteurs | Hybride **Coverr / Pixabay / Pexels HD Video** + fallback **Pollinations AI** (`flux`, `1080×2120`) | Plans d'acteurs réels filmés (Coverr HD) + fallback IA cinéma cohérent avec `character_bible` |
+| Sound design & montage | `sound_designer.py` (100 % gratuit) + FFmpeg + `Montserrat-Black.ttf` | **Piano feutré mélancolique + nappe de cordes douce**, transitions air discrètes, badge `HISTOIRE VELOX #N`, barre dorée, `-14 LUFS` |
+| Story Quiz HD & notifs | `ntfy.sh` + GitHub Pages (`docs/story.html`) | Caption propre prête à copier + carte `SONDAGE VELOX` avec bouton **`Telecharger HD`** direct galerie + bilan quotidien du soir |
+| Contrôle Qualité | `ffprobe` | Vérifie `1080×1920`, `h264`, `aac`, piste audio valide et durée cible (`32–48 s` court / `60,5–72 s` long) |
+| Publication TikTok v2 | Content Posting API v2 + Display API | Refresh OAuth auto + sauvegarde GitHub Secrets, Direct Post/Inbox fallback, lecture réelle des stats (`user.info.stats`, `video.list`) |
+| Résilience | `src/http_retry.py` | Backoff exponentiel + jitter sur 429/5xx/timeouts pour toutes les API externes |
 
 ## Structure du projet
 

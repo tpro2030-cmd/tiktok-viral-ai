@@ -33,58 +33,127 @@ def _write_wav_mono(path: Path, samples: list[float], peak_target: float = 0.75)
     return path
 
 
-def generate_suspense_bed(duration_sec: float, output_path: Path, seed: int = 42) -> Path:
-    """Synthesize a dark, breathing cinematic minor drone with subtle tension pulse."""
-    total_samples = max(1, int(round(duration_sec * SAMPLE_RATE)))
+def _add_felt_piano_note(
+    buffer: list[float],
+    freq: float,
+    start_sec: float,
+    duration_sec: float = 3.2,
+    gain: float = 0.24,
+) -> None:
+    """Layer a warm soft-hammer felt-piano note with gentle attack and organic decay."""
+    total_len = len(buffer)
+    start_idx = max(0, int(round(start_sec * SAMPLE_RATE)))
+    n = min(total_len - start_idx, int(round(duration_sec * SAMPLE_RATE)))
+    if n <= 0:
+        return
     two_pi = 2.0 * math.pi
     inv_sr = 1.0 / SAMPLE_RATE
+    w1 = two_pi * freq * inv_sr
+    w2 = w1 * 2.0
+    w3 = w1 * 3.0
+    attack_n = max(1, int(0.015 * SAMPLE_RATE))
+    decay_k = 1.45 * inv_sr
+    for k in range(n):
+        env = (k / attack_n) if k < attack_n else math.exp(-(k - attack_n) * decay_k)
+        val = math.sin(k * w1) + 0.22 * math.sin(k * w2 + 0.15) + 0.06 * math.sin(k * w3 + 0.3)
+        buffer[start_idx + k] += gain * env * val
 
-    # Slight harmonic pitch detuning per video for organic richness
-    rng = random.Random(seed)
-    detune = rng.uniform(0.992, 1.008)
-    freqs = (73.42 * detune, 110.0 * detune, 174.61 * detune, 261.63 * detune)
-    amps = (0.42, 0.24, 0.16, 0.08)
 
-    fade_in = int(0.4 * SAMPLE_RATE)
-    fade_out = int(1.2 * SAMPLE_RATE)
-    beat_hz = 96.0 / 60.0  # ~96 BPM subtle tension heartbeat
+def _add_warm_pad_chord(
+    buffer: list[float],
+    bass_freq: float,
+    fifth_freq: float,
+    start_sec: float,
+    duration_sec: float = 4.3,
+    gain: float = 0.19,
+) -> None:
+    """Layer a soft breathing string pad beneath a chord bar."""
+    total_len = len(buffer)
+    start_idx = max(0, int(round(start_sec * SAMPLE_RATE)))
+    n = min(total_len - start_idx, int(round(duration_sec * SAMPLE_RATE)))
+    if n <= 0:
+        return
+    two_pi = 2.0 * math.pi
+    inv_sr = 1.0 / SAMPLE_RATE
+    wb = two_pi * bass_freq * inv_sr
+    wf = two_pi * fifth_freq * inv_sr
+    inv_n = 1.0 / max(1, n - 1)
+    for k in range(n):
+        p = k * inv_n
+        swell = math.sin(math.pi * p) ** 0.75
+        buffer[start_idx + k] += gain * swell * (math.sin(k * wb) + 0.5 * math.sin(k * wf + 0.6))
 
-    w0, w1, w2, w3 = (two_pi * f * inv_sr for f in freqs)
-    lfo_w = two_pi * 0.11 * inv_sr
-    beat_w = two_pi * beat_hz * inv_sr
-    pulse_w = two_pi * 56.0 * inv_sr
 
+def generate_suspense_bed(duration_sec: float, output_path: Path, seed: int = 42) -> Path:
+    """Synthesize a warm, melancholic cinematic felt-piano + breathing pad soundtrack."""
+    total_samples = max(1, int(round(duration_sec * SAMPLE_RATE)))
     samples = [0.0] * total_samples
-    for i in range(total_samples):
-        # Slow cinematic swell
-        swell = 0.72 + 0.28 * math.sin(i * lfo_w)
-        drone = (
-            amps[0] * math.sin(i * w0)
-            + amps[1] * math.sin(i * w1 + 0.4)
-            + amps[2] * math.sin(i * w2 + 1.1)
-            + amps[3] * math.sin(i * w3 + 2.0)
-        ) * swell
 
-        # Soft muffled low heartbeat pulse
-        phase_beat = (i * beat_hz * inv_sr) % 1.0
-        beat_env = math.exp(-phase_beat * 14.0) if phase_beat < 0.35 else 0.0
-        heartbeat = 0.22 * beat_env * math.sin(i * pulse_w)
+    rng = random.Random(seed)
+    detune = rng.uniform(0.996, 1.004)
 
-        env = 1.0
-        if i < fade_in:
-            env = i / max(1, fade_in)
-        elif i >= total_samples - fade_out:
-            env = max(0.0, (total_samples - i) / max(1, fade_out))
+    # Emotional minor cinema progressions: (bass, fifth, [arpeggio chord notes])
+    progressions = (
+        (
+            # A minor: Am -> F -> C -> G
+            (110.00, 164.81, (220.00, 261.63, 329.63, 261.63)),
+            (87.31, 130.81, (174.61, 220.00, 261.63, 220.00)),
+            (130.81, 196.00, (261.63, 329.63, 392.00, 329.63)),
+            (98.00, 146.83, (196.00, 246.94, 293.66, 246.94)),
+        ),
+        (
+            # D minor: Dm -> Bb -> F -> C
+            (73.42, 110.00, (293.66, 349.23, 440.00, 349.23)),
+            (116.54, 174.61, (233.08, 293.66, 349.23, 293.66)),
+            (87.31, 130.81, (174.61, 220.00, 261.63, 220.00)),
+            (130.81, 196.00, (261.63, 329.63, 392.00, 329.63)),
+        ),
+    )
+    prog = progressions[abs(int(seed)) % len(progressions)]
 
-        samples[i] = (drone + heartbeat) * env
+    bar_sec = 4.0
+    t = 0.0
+    bar_idx = 0
+    while t < duration_sec:
+        bass_f, fifth_f, notes = prog[bar_idx % len(prog)]
+        _add_warm_pad_chord(
+            samples,
+            bass_freq=bass_f * detune,
+            fifth_freq=fifth_f * detune,
+            start_sec=t,
+            duration_sec=bar_sec + 0.35,
+            gain=0.19,
+        )
+        for n_idx, note_f in enumerate(notes):
+            note_start = t + n_idx * 1.0
+            if note_start >= duration_sec:
+                break
+            _add_felt_piano_note(
+                samples,
+                freq=note_f * detune,
+                start_sec=note_start,
+                duration_sec=3.1,
+                gain=0.25 if n_idx == 0 else 0.19,
+            )
+        t += bar_sec
+        bar_idx += 1
+
+    # Smooth emotional fade-in & fade-out
+    fade_in = min(total_samples, int(0.8 * SAMPLE_RATE))
+    fade_out = min(total_samples, int(1.8 * SAMPLE_RATE))
+    for i in range(fade_in):
+        samples[i] *= i / max(1, fade_in)
+    for i in range(fade_out):
+        idx = total_samples - 1 - i
+        samples[idx] *= i / max(1, fade_out)
 
     _write_wav_mono(output_path, samples, peak_target=0.72)
-    logger.info("Musique d'ambiance suspense générée : %s (%.1fs)", output_path.name, duration_sec)
+    logger.info("Musique cinématique émotionnelle (piano feutré + pad) générée : %s (%.1fs)", output_path.name, duration_sec)
     return output_path
 
 
-def _add_sub_boom(buffer: list[float], start_sec: float, duration_sec: float = 0.85, gain: float = 1.0) -> None:
-    """Layer a deep cinematic sub-bass pitch drop at start_sec."""
+def _add_sub_boom(buffer: list[float], start_sec: float, duration_sec: float = 0.75, gain: float = 0.45) -> None:
+    """Layer a gentle warm cinematic low swell at start_sec."""
     total_len = len(buffer)
     start_idx = max(0, int(round(start_sec * SAMPLE_RATE)))
     n = int(round(duration_sec * SAMPLE_RATE))
@@ -97,15 +166,15 @@ def _add_sub_boom(buffer: list[float], start_sec: float, duration_sec: float = 0
     for idx in range(start_idx, end_idx):
         t = (idx - start_idx) * inv_sr
         progress = t / max(1e-6, duration_sec)
-        freq = 62.0 - 32.0 * progress  # 62 Hz -> 30 Hz drop
+        freq = 58.0 - 24.0 * progress  # warm 58 Hz -> 34 Hz swell
         phase += two_pi * freq * inv_sr
-        attack = min(1.0, t / 0.015)
-        decay = math.exp(-progress * 4.2)
+        attack = min(1.0, t / 0.08)
+        decay = math.exp(-progress * 3.4)
         buffer[idx] += gain * attack * decay * math.sin(phase)
 
 
-def _add_whoosh(buffer: list[float], center_sec: float, duration_sec: float = 0.22, gain: float = 0.55, seed: int = 0) -> None:
-    """Layer a soft low-pass filtered noise whoosh centered at center_sec."""
+def _add_whoosh(buffer: list[float], center_sec: float, duration_sec: float = 0.20, gain: float = 0.26, seed: int = 0) -> None:
+    """Layer a whisper-soft low-pass filtered air transition centered at center_sec."""
     total_len = len(buffer)
     n = int(round(duration_sec * SAMPLE_RATE))
     start_idx = int(round(center_sec * SAMPLE_RATE)) - n // 2
@@ -116,12 +185,11 @@ def _add_whoosh(buffer: list[float], center_sec: float, duration_sec: float = 0.
         if idx < 0 or idx >= total_len:
             continue
         progress = k / max(1, n - 1)
-        bell = math.sin(math.pi * progress) ** 1.6  # smooth Hanning-like envelope
-        # Sweep filter alpha gently upward then downward for air movement feel
-        alpha = 0.04 + 0.22 * math.sin(math.pi * progress)
+        bell = math.sin(math.pi * progress) ** 1.8
+        alpha = 0.03 + 0.16 * math.sin(math.pi * progress)
         white = rng.uniform(-1.0, 1.0)
         lp = lp + alpha * (white - lp)
-        buffer[idx] += gain * bell * lp * 2.2
+        buffer[idx] += gain * bell * lp * 2.0
 
 
 def generate_transition_sfx(
@@ -130,26 +198,26 @@ def generate_transition_sfx(
     output_path: Path,
     mid_twist_time: float | None = None,
 ) -> Path:
-    """Generate synchronized hook boom, transition whooshes, and mid-video impact track."""
+    """Generate soft cinematic opening swell, whisper air cuts, and subtle emotional shift cue."""
     total_samples = max(1, int(round(duration_sec * SAMPLE_RATE)))
     buffer = [0.0] * total_samples
 
-    # 1. Scroll-stopping hook boom right at 0.0s
-    _add_sub_boom(buffer, start_sec=0.0, duration_sec=0.85, gain=1.0)
+    # 1. Soft emotional opening swell at 0.0s
+    _add_sub_boom(buffer, start_sec=0.0, duration_sec=0.75, gain=0.45)
 
-    # 2. Soft whoosh on every scene transition
+    # 2. Whisper-soft air transitions on scene cuts
     for idx, t in enumerate(transition_times):
-        _add_whoosh(buffer, center_sec=float(t), duration_sec=0.22, gain=0.52, seed=100 + idx)
+        _add_whoosh(buffer, center_sec=float(t), duration_sec=0.20, gain=0.26, seed=100 + idx)
 
-    # 3. Subtle mid-video retention impact
+    # 3. Subtle emotional turning-point swell
     if mid_twist_time is not None and 5.0 < mid_twist_time < duration_sec - 4.0:
-        _add_sub_boom(buffer, start_sec=mid_twist_time, duration_sec=0.65, gain=0.68)
+        _add_sub_boom(buffer, start_sec=mid_twist_time, duration_sec=0.60, gain=0.38)
 
-    _write_wav_mono(output_path, buffer, peak_target=0.80)
+    _write_wav_mono(output_path, buffer, peak_target=0.68)
     logger.info(
-        "Piste SFX générée : %s (hook boom + %d whooshes%s)",
+        "Piste SFX émotionnelle générée : %s (swell intro + %d air cuts%s)",
         output_path.name,
         len(transition_times),
-        " + twist impact" if mid_twist_time else "",
+        " + shift émotionnel" if mid_twist_time else "",
     )
     return output_path
