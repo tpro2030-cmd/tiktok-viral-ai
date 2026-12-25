@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-25T17:02:21.967643+00:00",
+  "updated_at": "2026-12-25T19:36:15.488954+00:00",
   "stats_scope_ready": true,
-  "last_digest_date": "20261224",
+  "last_digest_date": "20261225",
   "account": {
     "display_name": "Velox",
     "follower_count": 5,
     "following_count": 14,
     "likes_count": 50,
-    "video_count": 5
+    "video_count": 6
   },
   "snapshots": [
     {
@@ -21,8 +21,8 @@
       "date": "2026-12-25",
       "followers": 5,
       "likes_total": 50,
-      "video_count": 5,
-      "avg_views": 209.2
+      "video_count": 6,
+      "avg_views": 192.0
     }
   ],
   "videos": [
@@ -88,13 +88,27 @@
       "duration": 40,
       "bucket": "short",
       "create_time": 1798199065,
-      "view_count": 104,
+      "view_count": 125,
       "like_count": 2,
       "comment_count": 0,
       "share_count": 0,
-      "score": 128.0,
-      "engagement_rate": 0.0192,
+      "score": 149.0,
+      "engagement_rate": 0.016,
       "category": "Psychologie"
+    },
+    {
+      "id": "7723291254489992481",
+      "title": "Ce secret mathématique va vous changer la vie. Tu connaissais cette méthode ? #velox #maths #astuce #ecole #secret",
+      "duration": 37,
+      "bucket": "short",
+      "create_time": 1798218884,
+      "view_count": 85,
+      "like_count": 0,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 85.0,
+      "engagement_rate": 0.0,
+      "category": "Faits cachés"
     }
   ]
 }
