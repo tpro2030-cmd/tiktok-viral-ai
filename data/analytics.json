@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-24T23:12:13.538876+00:00",
+  "updated_at": "2026-12-25T11:10:02.761234+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261224",
   "account": {
     "display_name": "Velox",
-    "follower_count": 4,
+    "follower_count": 5,
     "following_count": 14,
-    "likes_count": 44,
-    "video_count": 3
+    "likes_count": 47,
+    "video_count": 4
   },
   "snapshots": [
     {
@@ -16,6 +16,13 @@
       "likes_total": 44,
       "video_count": 3,
       "avg_views": 153.3
+    },
+    {
+      "date": "2026-12-25",
+      "followers": 5,
+      "likes_total": 47,
+      "video_count": 4,
+      "avg_views": 234.5
     }
   ],
   "videos": [
@@ -25,12 +32,12 @@
       "duration": 62,
       "bucket": "long",
       "create_time": 1798112667,
-      "view_count": 233,
+      "view_count": 235,
       "like_count": 14,
       "comment_count": 0,
       "share_count": 0,
-      "score": 401.0,
-      "engagement_rate": 0.0601,
+      "score": 403.0,
+      "engagement_rate": 0.0596,
       "category": ""
     },
     {
@@ -39,12 +46,26 @@
       "duration": 64,
       "bucket": "long",
       "create_time": 1798141560,
-      "view_count": 96,
-      "like_count": 2,
+      "view_count": 234,
+      "like_count": 3,
       "comment_count": 0,
       "share_count": 1,
-      "score": 180.0,
-      "engagement_rate": 0.0521,
+      "score": 330.0,
+      "engagement_rate": 0.0256,
+      "category": "Psychologie"
+    },
+    {
+      "id": "7723013695743331623",
+      "title": "Découvre comment dominer une pièce entière sans dire un seul mot grâce à la psychologie. Tu appliques déjà ces astuces ?",
+      "duration": 40,
+      "bucket": "short",
+      "create_time": 1798154259,
+      "view_count": 236,
+      "like_count": 2,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 260.0,
+      "engagement_rate": 0.0085,
       "category": "Psychologie"
     },
     {
@@ -53,12 +74,12 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798132931,
-      "view_count": 131,
+      "view_count": 233,
       "like_count": 1,
       "comment_count": 0,
       "share_count": 0,
-      "score": 143.0,
-      "engagement_rate": 0.0076,
+      "score": 245.0,
+      "engagement_rate": 0.0043,
       "category": "Psychologie"
     }
   ]
