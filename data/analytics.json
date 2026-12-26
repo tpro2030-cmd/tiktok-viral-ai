@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-26T07:01:49.686394+00:00",
+  "updated_at": "2026-12-26T07:30:21.393702+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261225",
   "account": {
@@ -29,7 +29,7 @@
       "followers": 5,
       "likes_total": 52,
       "video_count": 8,
-      "avg_views": 196.2
+      "avg_views": 196.8
     }
   ],
   "videos": [
@@ -39,12 +39,12 @@
       "duration": 62,
       "bucket": "long",
       "create_time": 1798112667,
-      "view_count": 240,
+      "view_count": 241,
       "like_count": 14,
       "comment_count": 0,
       "share_count": 0,
-      "score": 408.0,
-      "engagement_rate": 0.0583,
+      "score": 409.0,
+      "engagement_rate": 0.0581,
       "category": "",
       "format_id": ""
     },
@@ -99,11 +99,11 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798132931,
-      "view_count": 234,
+      "view_count": 235,
       "like_count": 1,
       "comment_count": 0,
       "share_count": 0,
-      "score": 246.0,
+      "score": 247.0,
       "engagement_rate": 0.0043,
       "category": "Psychologie",
       "format_id": ""
@@ -129,11 +129,11 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798228289,
-      "view_count": 125,
+      "view_count": 127,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 125.0,
+      "score": 127.0,
       "engagement_rate": 0.0,
       "category": "Psychologie",
       "format_id": ""
@@ -158,6 +158,15 @@
   "format_leaderboard": {
     "talking_fruits_3d": {
       "name": "Fruits & Aliments Parlants 3D (Pixar)",
+      "runs_in_history": 1,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": 21
+    },
+    "arcane_series_dialogue": {
+      "name": "Mini-Série 3D Style Arcane (Dialogue Multi-Voix)",
       "runs_in_history": 0,
       "tracked_videos": 0,
       "max_views": 0,

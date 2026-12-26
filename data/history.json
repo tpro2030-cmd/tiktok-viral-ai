@@ -194,5 +194,15 @@
     "created_at": "2026-12-26T07:09:14.952977+00:00",
     "youtube_video_id": "tu9FIvU_3IU",
     "format_id": "talking_fruits_3d"
+  },
+  {
+    "slug": "l-interrogatoire-glace-sous-les-neons-de-veloxia",
+    "title": "L'interrogatoire glacé sous les néons de Veloxia",
+    "category": "Série 3D Arcane",
+    "source_url": "https://www.youtube.com/watch?v=O5vFbcVWHoE",
+    "source": "youtube_viral",
+    "created_at": "2026-12-26T07:40:57.204946+00:00",
+    "youtube_video_id": "O5vFbcVWHoE",
+    "format_id": "arcane_series_dialogue"
   }
 ]
