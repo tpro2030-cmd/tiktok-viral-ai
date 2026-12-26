@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-26T10:49:11.376795+00:00",
+  "updated_at": "2026-12-26T10:56:14.896688+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261225",
   "account": {
@@ -29,7 +29,7 @@
       "followers": 5,
       "likes_total": 52,
       "video_count": 8,
-      "avg_views": 203.8
+      "avg_views": 203.9
     }
   ],
   "videos": [
@@ -129,11 +129,11 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798228289,
-      "view_count": 182,
+      "view_count": 183,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 182.0,
+      "score": 183.0,
       "engagement_rate": 0.0,
       "category": "Psychologie",
       "format_id": ""
