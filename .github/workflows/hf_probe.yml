@@ -34,10 +34,10 @@ jobs:
       - name: List French edge-tts voices
         run: |
           echo "=== FRENCH EDGE-TTS VOICES ==="
-          edge-tts --list-voices | grep -A1 "Name: fr-" || true
+          edge-tts --list-voices | grep -i "^fr-" || true
 
-      - name: Probe live Hugging Face lip-sync Spaces schemas
+      - name: Smoke test 4 distinct voices + live lip-sync Space
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python -m src.character_animator --probe-lipsync
+          python -m src.character_animator --smoke-test

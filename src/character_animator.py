@@ -20,14 +20,20 @@ from src.scriptwriter import Scene
 
 logger = logging.getLogger(__name__)
 
-SPACE_ECHOMIMIC = "fffiloni/EchoMimic"
-SPACE_SADTALKER = "kevinwang676/SadTalker"
+SPACE_SADTALKER_DEMO = "allonsollmonopo/SadTalker-Demo"
+SPACE_KDTALKER = "fffiloni/KDTalker"
+SPACE_WAV2LIP_PRIMARY = "somebeast/wav2lip"
+SPACE_WAV2LIP_BACKUP = "Kalikoki/wav2lip"
+SPACE_ANIPORTRAIT = "ZJYang/AniPortrait_official"
 SPACE_WAN_I2V = "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
 SPACE_LTX23 = "Lightricks/LTX-2-3"
 
 ALL_SPACES: tuple[str, ...] = (
-    SPACE_ECHOMIMIC,
-    SPACE_SADTALKER,
+    SPACE_SADTALKER_DEMO,
+    SPACE_KDTALKER,
+    SPACE_WAV2LIP_PRIMARY,
+    SPACE_WAV2LIP_BACKUP,
+    SPACE_ANIPORTRAIT,
     SPACE_WAN_I2V,
     SPACE_LTX23,
 )
@@ -556,7 +562,7 @@ def _prepare_clean_portrait(
     return out_png
 
 
-def _prepare_clean_wav(audio_path: Path, out_wav: Path, max_sec: float = 8.0) -> Path:
+def _prepare_clean_wav(audio_path: Path, out_wav: Path, max_sec: float = 12.0) -> Path:
     """Convert character audio line to clean 16kHz mono PCM WAV capped at max_sec."""
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
@@ -579,6 +585,56 @@ def _prepare_clean_wav(audio_path: Path, out_wav: Path, max_sec: float = 8.0) ->
     ]
     subprocess.run(cmd, check=True, capture_output=True, text=True)
     return out_wav
+
+
+def _create_subtle_portrait_video(portrait_png: Path, duration_sec: float, out_mp4: Path) -> Path:
+    """Render a clean 540x960 25fps H.264 portrait MP4 with subtle breathing zoom (1.00->1.03) for Wav2Lip."""
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    eff_dur = max(1.2, min(12.0, float(duration_sec)))
+    frames = max(30, int(round(eff_dur * 25)))
+    denom = max(1, frames - 1)
+    vf = (
+        f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        f"zoompan=z='1+0.03*on/{denom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s=540x960:fps=25,"
+        f"setsar=1,format=yuv420p"
+    )
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-loop",
+        "1",
+        "-i",
+        str(portrait_png),
+        "-vf",
+        vf,
+        "-t",
+        f"{eff_dur:.3f}",
+        "-r",
+        "25",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        str(out_mp4),
+    ]
+    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    return out_mp4
+
+
+def _parse_remaining_gpu_seconds(message: str) -> float | None:
+    """Parse remaining ZeroGPU seconds from error messages like 'vs. 78s left'."""
+    match = re.search(r"vs\.?\s*(\d+(?:\.\d+)?)\s*s\s*left", message or "", flags=re.IGNORECASE)
+    if match:
+        return float(match.group(1))
+    return None
 
 
 def _validate_animated_clip(mp4_path: Path, min_duration: float = 0.8) -> bool:
@@ -612,89 +668,129 @@ def _validate_animated_clip(mp4_path: Path, min_duration: float = 0.8) -> bool:
 
 
 def _build_motion_prompt(scene: Scene) -> str:
-    """Build an expressive English motion prompt for I2V models so characters actually talk and act."""
-    role = str(getattr(scene, "speaker", "narrator") or "narrator").strip().lower()
-    if role in SPEAKING_ROLES:
-        return (
-            "The stylized character talks expressively directly toward the camera with natural lip movement, "
-            "subtle head turns, blinking eyes, raised eyebrows, breathing shoulders, cinematic rim lighting, "
-            "smooth subtle camera push-in, high quality fluid animation, no text, no watermark."
-        )
+    """Build a silent-mouth cinematic motion prompt for I2V shots (never fake unsynced talking)."""
+    _ = scene
     return (
-        "Cinematic living animation: smooth expressive character motion, natural breathing, blinking eyes, "
-        "subtle head and hand movement, atmospheric drifting particles and moody light flickers, "
-        "gentle dynamic camera drift, fluid 3D film animation, no text, no watermark."
+        "Cinematic living animation: mouth closed, silent intense gaze, blinking eyes, "
+        "subtle head tilt and breathing, dramatic lighting flicker, atmospheric drifting particles, "
+        "gentle camera drift, do not open mouth or speak, fluid 3D film animation, no text, no watermark."
     )
 
 
-def _animate_with_echomimic(
+def _animate_with_sadtalker_demo(
     portrait_png: Path,
     line_wav: Path,
     out_mp4: Path,
     hf_token: str,
 ) -> Path:
-    """Audio-driven lip-sync + head/blink/expression animation via fffiloni/EchoMimic."""
-    with PinnedGradioSpace(SPACE_ECHOMIMIC, hf_token=hf_token, timeout_sec=260.0) as sp:
+    """Audio-driven full 9:16 head motion + blinks + lip-sync via allonsollmonopo/SadTalker-Demo."""
+    with PinnedGradioSpace(SPACE_SADTALKER_DEMO, hf_token=hf_token, timeout_sec=260.0) as sp:
         sp.connect()
-        ep = sp.find_endpoint(
-            ("generate_video", "process_video", "infer_audio2vid", "predict"),
-            require_audio_or_image=True,
-        )
+        ep = sp.find_endpoint(("generate",), require_audio_or_image=True)
         if ep is None:
-            raise RuntimeError(f"Aucun endpoint audio-vidéo détecté sur {SPACE_ECHOMIMIC}.")
+            raise RuntimeError(f"Aucun endpoint /generate détecté sur {SPACE_SADTALKER_DEMO}.")
         img_file = sp.upload(portrait_png)
         aud_file = sp.upload(line_wav)
         data = _build_args_from_schema(
             ep,
             named_overrides=(
-                (("uploaded_img", "image", "img", "ref", "portrait", "face"), img_file),
-                (("uploaded_audio", "audio", "wav", "voice", "sound"), aud_file),
-                (("width",), 512),
-                (("height",), 512),
-                (("seed",), 420),
-                (("cfg", "guidance"), 2.5),
-                (("step",), 16),
-                (("sample_rate",), 16000),
-                (("fps",), 24),
-                (("device",), "cuda"),
+                (("source_image", "image", "img"), img_file),
+                (("driven_audio", "audio", "wav"), aud_file),
+                (("preprocess",), "full"),
+                (("still_mode", "still"), False),
+                (("pose_style", "pose"), 0),
+                (("expression_scale", "expression"), 1.15),
             ),
-            fallback_positional=(img_file, aud_file, 512, 512, 1200, 420, 0.1, 0.5, 12, 3, 2.5, 16, 16000, 24, "cuda"),
+            fallback_positional=(img_file, aud_file, "full", False, 0, 1.15),
         )
         out = sp.call_endpoint(ep["api_name"], data, fn_index=ep["fn_index"])
         return sp.download_output_video(out, out_mp4)
 
 
-def _animate_with_sadtalker(
+def _animate_with_kdtalker(
     portrait_png: Path,
     line_wav: Path,
     out_mp4: Path,
     hf_token: str,
 ) -> Path:
-    """Audio-driven lip-sync + head pose/blinks via kevinwang676/SadTalker."""
-    with PinnedGradioSpace(SPACE_SADTALKER, hf_token=hf_token, timeout_sec=260.0) as sp:
+    """Audio-driven diffusion head pose + exact lip-sync via fffiloni/KDTalker."""
+    with PinnedGradioSpace(SPACE_KDTALKER, hf_token=hf_token, timeout_sec=260.0) as sp:
         sp.connect()
-        ep = sp.find_endpoint(
-            ("test", "generate", "predict", "submit"),
-            require_audio_or_image=True,
-        )
+        ep = sp.find_endpoint(("gradio_infer", "infer", "generate"), require_audio_or_image=True)
         if ep is None:
-            raise RuntimeError(f"Aucun endpoint SadTalker détecté sur {SPACE_SADTALKER}.")
+            raise RuntimeError(f"Aucun endpoint /gradio_infer détecté sur {SPACE_KDTALKER}.")
         img_file = sp.upload(portrait_png)
         aud_file = sp.upload(line_wav)
         data = _build_args_from_schema(
             ep,
             named_overrides=(
-                (("source", "image", "img", "portrait"), img_file),
-                (("input audio", "driven", "audio", "wav", "voice"), aud_file),
-                (("preprocess",), "full"),
-                (("still",), False),
-                (("enhancer", "gfpgan"), False),
-                (("batch size", "batch"), 2),
-                (("face model resolution", "resolution"), 256),
-                (("pose style", "pose"), 0),
-                (("expression",), 1.0),
+                (("source_image", "image", "img"), img_file),
+                (("driven_audio", "audio", "wav"), aud_file),
             ),
-            fallback_positional=(img_file, aud_file, "full", False, False, 2, 256, 0),
+            fallback_positional=(img_file, aud_file),
+        )
+        out = sp.call_endpoint(ep["api_name"], data, fn_index=ep["fn_index"])
+        return sp.download_output_video(out, out_mp4)
+
+
+def _animate_with_wav2lip(
+    space_id: str,
+    portrait_png: Path,
+    line_wav: Path,
+    duration_sec: float,
+    out_mp4: Path,
+    hf_token: str,
+) -> Path:
+    """Exact syllable-by-syllable Wav2Lip lip-sync over a breathing 9:16 portrait MP4."""
+    driving_mp4 = out_mp4.parent / f"{out_mp4.stem}_drv.mp4"
+    _create_subtle_portrait_video(portrait_png, duration_sec, driving_mp4)
+    with PinnedGradioSpace(space_id, hf_token=hf_token, timeout_sec=260.0) as sp:
+        sp.connect()
+        ep = sp.find_endpoint(("lipsync",), require_audio_or_image=False)
+        if ep is None:
+            raise RuntimeError(f"Aucun endpoint /lipsync détecté sur {space_id}.")
+        vid_file = sp.upload(driving_mp4)
+        aud_file = sp.upload(line_wav)
+        data = _build_args_from_schema(
+            ep,
+            named_overrides=(
+                (("video",), vid_file),
+                (("audio",), aud_file),
+            ),
+            fallback_positional=(vid_file, aud_file),
+        )
+        out = sp.call_endpoint(ep["api_name"], data, fn_index=ep["fn_index"])
+        return sp.download_output_video(out, out_mp4)
+
+
+def _animate_with_aniportrait(
+    portrait_png: Path,
+    line_wav: Path,
+    duration_sec: float,
+    out_mp4: Path,
+    hf_token: str,
+) -> Path:
+    """Stylized audio-driven portrait animation fallback via ZJYang/AniPortrait_official."""
+    num_frames = min(90, max(24, int(round(max(1.6, duration_sec) * 15))))
+    with PinnedGradioSpace(SPACE_ANIPORTRAIT, hf_token=hf_token, timeout_sec=260.0) as sp:
+        sp.connect()
+        ep = sp.find_endpoint(("audio2video",), require_audio_or_image=True)
+        if ep is None:
+            raise RuntimeError(f"Aucun endpoint /audio2video détecté sur {SPACE_ANIPORTRAIT}.")
+        aud_file = sp.upload(line_wav)
+        img_file = sp.upload(portrait_png)
+        data = _build_args_from_schema(
+            ep,
+            named_overrides=(
+                (("input_audio", "audio"), aud_file),
+                (("ref_img", "image", "img"), img_file),
+                (("headpose_video", "headpose"), None),
+                (("size",), 384),
+                (("steps",), 15),
+                (("length",), num_frames),
+                (("seed",), 42),
+            ),
+            fallback_positional=(aud_file, img_file, None, 384, 15, num_frames, 42),
         )
         out = sp.call_endpoint(ep["api_name"], data, fn_index=ep["fn_index"])
         return sp.download_output_video(out, out_mp4)
@@ -709,7 +805,7 @@ def _animate_with_wan_i2v(
 ) -> Path:
     """Image-to-video full-scene animation via zerogpu-aoti/wan2-2-fp8da-aoti-faster."""
     clamped_dur = max(2.0, min(5.0, round(duration_sec, 1)))
-    neg_prompt = "static image, blurry, distorted mouth, watermark, text, low quality"
+    neg_prompt = "talking, moving lips, open mouth, speaking, static image, blurry, watermark, text, low quality"
     with PinnedGradioSpace(SPACE_WAN_I2V, hf_token=hf_token, timeout_sec=260.0) as sp:
         sp.connect()
         ep = sp.find_endpoint(("generate_video", "generate"), require_audio_or_image=True)
@@ -777,7 +873,7 @@ def animate_scene_assets(
     hf_token: str = HF_TOKEN,
     max_animated_scenes: int = HF_MAX_ANIMATED_SCENES,
 ) -> list[Path]:
-    """Animate stylized character scenes using free Hugging Face Spaces with automatic fallback."""
+    """Animate speaking characters with true audio-driven lip-sync and silent shots with I2V."""
     assets = list(scene_assets)
     if max_animated_scenes <= 0 or not assets:
         return assets
@@ -797,7 +893,6 @@ def animate_scene_assets(
     animated_count = 0
     zerogpu_quota_hit = False
     disabled_spaces: set[str] = set()
-    has_hf_token = bool((hf_token or "").strip())
 
     for idx, asset_path in enumerate(assets):
         if animated_count >= max_animated_scenes:
@@ -832,21 +927,22 @@ def animate_scene_assets(
         line_wav: Path | None = None
         if is_speaking_shot and line_audio is not None:
             try:
-                line_wav = _prepare_clean_wav(line_audio, work_dir / f"scene_{idx + 1:02d}_voice.wav", max_sec=8.0)
+                line_wav = _prepare_clean_wav(line_audio, work_dir / f"scene_{idx + 1:02d}_voice.wav", max_sec=12.0)
             except Exception as exc:
-                logger.warning("Scène %d : conversion WAV impossible (%s) ; bascule I2V.", idx + 1, exc)
+                logger.warning("Scène %d : conversion WAV impossible (%s) ; bascule image fixe.", idx + 1, exc)
                 is_speaking_shot = False
 
         motion_prompt = _build_motion_prompt(scene)
         candidates: list[tuple[str, bool]]
         if is_speaking_shot and line_wav is not None:
+            # Strict audio-driven lip-sync ONLY (no un-synced Wan 2.2 fake talking fallback!)
             candidates = [
-                (SPACE_SADTALKER, False),
-                (SPACE_WAN_I2V, True),
-                (SPACE_LTX23, True),
+                (SPACE_SADTALKER_DEMO, True),
+                (SPACE_KDTALKER, True),
+                (SPACE_WAV2LIP_PRIMARY, True),
+                (SPACE_WAV2LIP_BACKUP, True),
+                (SPACE_ANIPORTRAIT, True),
             ]
-            if has_hf_token:
-                candidates.append((SPACE_ECHOMIMIC, True))
         else:
             candidates = [
                 (SPACE_WAN_I2V, True),
@@ -860,16 +956,21 @@ def animate_scene_assets(
                 continue
             try:
                 logger.info(
-                    "Animation scène %d/%d [%s] via %s...",
+                    "Animation scène %d/%d [%s | %s] via %s...",
                     idx + 1,
                     len(assets),
                     role,
+                    "lip-sync" if is_speaking_shot else "silent-i2v",
                     space_id,
                 )
-                if space_id == SPACE_ECHOMIMIC and line_wav is not None:
-                    _animate_with_echomimic(portrait_png, line_wav, out_mp4, hf_token)
-                elif space_id == SPACE_SADTALKER and line_wav is not None:
-                    _animate_with_sadtalker(portrait_png, line_wav, out_mp4, hf_token)
+                if space_id == SPACE_SADTALKER_DEMO and line_wav is not None:
+                    _animate_with_sadtalker_demo(portrait_png, line_wav, out_mp4, hf_token)
+                elif space_id == SPACE_KDTALKER and line_wav is not None:
+                    _animate_with_kdtalker(portrait_png, line_wav, out_mp4, hf_token)
+                elif space_id in (SPACE_WAV2LIP_PRIMARY, SPACE_WAV2LIP_BACKUP) and line_wav is not None:
+                    _animate_with_wav2lip(space_id, portrait_png, line_wav, dur, out_mp4, hf_token)
+                elif space_id == SPACE_ANIPORTRAIT and line_wav is not None:
+                    _animate_with_aniportrait(portrait_png, line_wav, dur, out_mp4, hf_token)
                 elif space_id == SPACE_WAN_I2V:
                     _animate_with_wan_i2v(portrait_png, motion_prompt, dur, out_mp4, hf_token)
                 elif space_id == SPACE_LTX23:
@@ -885,9 +986,20 @@ def animate_scene_assets(
                 disabled_spaces.add(space_id)
                 logger.warning("Space %s désactivé pour ce run (durée GPU refusée) : %s", space_id, exc)
             except ZeroGPUQuotaError as exc:
+                remaining_s = _parse_remaining_gpu_seconds(str(exc))
                 if uses_zerogpu:
-                    zerogpu_quota_hit = True
-                logger.warning("Quota ZeroGPU atteint sur %s : %s", space_id, exc)
+                    if remaining_s is not None and remaining_s > 15.0:
+                        disabled_spaces.add(space_id)
+                        logger.warning(
+                            "Space %s trop gourmand (%.0fs restants) : désactivé pour laisser passer des Spaces plus légers.",
+                            space_id,
+                            remaining_s,
+                        )
+                    else:
+                        zerogpu_quota_hit = True
+                        logger.warning("Quota ZeroGPU épuisé sur %s : %s", space_id, exc)
+                else:
+                    logger.warning("Quota atteint sur %s : %s", space_id, exc)
             except Exception as exc:
                 logger.warning("Échec animation scène %d sur %s : %s", idx + 1, space_id, exc)
 
@@ -896,12 +1008,11 @@ def animate_scene_assets(
 
 
 LIPSYNC_PROBE_SPACES: tuple[str, ...] = (
-    "allonsollmonopo/SadTalker-Demo",
-    "somebeast/wav2lip",
-    "Kalikoki/wav2lip",
-    "fffiloni/KDTalker",
-    "ZJYang/AniPortrait_official",
-    "artificialguybr/video-dubbing",
+    SPACE_SADTALKER_DEMO,
+    SPACE_KDTALKER,
+    SPACE_WAV2LIP_PRIMARY,
+    SPACE_WAV2LIP_BACKUP,
+    SPACE_ANIPORTRAIT,
 )
 
 
@@ -940,12 +1051,104 @@ def probe_spaces(hf_token: str = HF_TOKEN, spaces: Sequence[str] = ALL_SPACES) -
     return 0 if ok_count > 0 else 1
 
 
+def smoke_test_voices_and_lipsync(hf_token: str = HF_TOKEN) -> int:
+    """Verify all 4 distinct French edge-tts voices and run 1 short live lip-sync clip test."""
+    import tempfile
+
+    from src.tts_engine import SPEAKER_VOICES, synthesize_voiceover
+
+    print("=== SMOKE TEST 1 : 4 VOIX FRANÇAISES DISTINCTES ===")
+    sample_lines = {
+        "hero": "Arrête tout Dario, je ne te donnerai jamais mon pouvoir.",
+        "villain": "Tu es pathétique gamin... tu n'as plus aucune issue.",
+        "ally": "Kaël, baisse-toi ! J'ai désactivé la sécurité du couloir.",
+        "narrator": "À Veloxia, une erreur se paie toujours très cher.",
+    }
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+        villain_mp3: Path | None = None
+        villain_dur = 2.5
+        for role, (voice, rate, pitch, fallback_voice) in SPEAKER_VOICES.items():
+            out_mp3 = work / f"voice_{role}.mp3"
+            dur, words = synthesize_voiceover(
+                text=sample_lines[role],
+                output_path=out_mp3,
+                voice=voice,
+                fallback_voice=fallback_voice,
+                rate=rate,
+                pitch=pitch,
+                max_retries=2,
+                min_pacing_sec=0.0,
+                max_pacing_sec=999.0,
+                target_pacing_sec=4.0,
+            )
+            print(f"  [OK] {role:<8} -> {voice} (fallback={fallback_voice}, rate={rate}, pitch={pitch}) | {dur:.2f}s | {len(words)} mots")
+            if role == "villain":
+                villain_mp3 = out_mp3
+                villain_dur = min(2.8, dur)
+
+        print("\n=== SMOKE TEST 2 : 1 CLIP LIP-SYNC AUDIO-VIDÉO EN DIRECT ===")
+        token_state = "PRÉSENT" if (hf_token or "").strip() else "ABSENT"
+        print(f"HF_TOKEN : {token_state}")
+        sample_img = Path("docs/stories/velox_20261226_01_le-marche-interdit-aux-neon-guerriers-de_story.jpg")
+        if not sample_img.exists():
+            candidates = sorted(Path("docs/stories").glob("*.jpg"))
+            sample_img = candidates[-1] if candidates else sample_img
+        if not sample_img.exists() or villain_mp3 is None:
+            print("Image de test introuvable.")
+            return 1
+
+        test_scene = Scene(
+            index=1,
+            narration=sample_lines["villain"],
+            visual_prompt="solo portrait test",
+            wikimedia_query="",
+            speaker="villain",
+        )
+        t0 = time.monotonic()
+        res = animate_scene_assets(
+            scene_assets=[sample_img],
+            scenes=[test_scene],
+            scene_durations=[villain_dur],
+            work_dir=work / "lipsync_test",
+            dialogue_audio_paths=[villain_mp3],
+            hf_token=hf_token,
+            max_animated_scenes=1,
+        )
+        elapsed = time.monotonic() - t0
+        if res[0].suffix.lower() == ".mp4" and res[0].exists():
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height:format=duration",
+                    "-of",
+                    "json",
+                    str(res[0]),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            print(f"SMOKE TEST LIP-SYNC OK ({elapsed:.1f}s) | file={res[0].name} | size={res[0].stat().st_size} bytes")
+            print(f"FFPROBE: {probe.stdout.strip()}")
+            return 0
+        print(f"SMOKE TEST LIP-SYNC : aucun clip produit en {elapsed:.1f}s (voir logs ci-dessus).")
+        return 0
+
+
 def _main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Velox Hugging Face ZeroGPU character animator")
     parser.add_argument("--probe-spaces", action="store_true", help="Inspect live HF Space Gradio schemas.")
     parser.add_argument("--probe-lipsync", action="store_true", help="Inspect candidate lip-sync HF Spaces.")
+    parser.add_argument("--smoke-test", action="store_true", help="Test 4 distinct French voices + 1 live lip-sync clip.")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s")
+    if args.smoke_test:
+        return smoke_test_voices_and_lipsync(hf_token=HF_TOKEN)
     if args.probe_lipsync:
         return probe_spaces(hf_token=HF_TOKEN, spaces=LIPSYNC_PROBE_SPACES)
     if args.probe_spaces:

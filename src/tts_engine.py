@@ -282,11 +282,11 @@ def allocate_scene_durations(
     return durations
 
 
-SPEAKER_VOICES: dict[str, tuple[str, str, str]] = {
-    "hero": ("fr-FR-RemyMultilingualNeural", "+1%", "-1Hz"),
-    "villain": ("fr-FR-HenriNeural", "+3%", "-8Hz"),
-    "ally": ("fr-FR-VivienneMultilingualNeural", "+2%", "+1Hz"),
-    "narrator": ("fr-FR-RemyMultilingualNeural", "+0%", "-3Hz"),
+SPEAKER_VOICES: dict[str, tuple[str, str, str, str]] = {
+    "hero": ("fr-FR-RemyMultilingualNeural", "+6%", "+10Hz", "fr-CA-AntoineNeural"),
+    "villain": ("fr-FR-HenriNeural", "-6%", "-22Hz", "fr-BE-GerardNeural"),
+    "ally": ("fr-FR-DeniseNeural", "+5%", "+6Hz", "fr-FR-VivienneMultilingualNeural"),
+    "narrator": ("fr-CH-FabriceNeural", "-4%", "-10Hz", "fr-CA-JeanNeural"),
 }
 
 
@@ -294,7 +294,7 @@ def synthesize_dialogue_voiceover(
     scenes: Sequence[Scene],
     output_path: Path,
     work_dir: Path,
-    pause_sec: float = 0.18,
+    pause_sec: float = 0.15,
 ) -> tuple[float, list[WordTiming], list[float], list[Path]]:
     """Synthesize each scene with its character's voice, concat via FFmpeg, and return exact timings + line MP3s."""
     if not scenes:
@@ -310,14 +310,14 @@ def synthesize_dialogue_voiceover(
 
     for idx, scene in enumerate(scenes):
         role = str(getattr(scene, "speaker", "narrator") or "narrator").strip().lower()
-        voice, rate, pitch = SPEAKER_VOICES.get(role, SPEAKER_VOICES["narrator"])
+        voice, rate, pitch, fallback_voice = SPEAKER_VOICES.get(role, SPEAKER_VOICES["narrator"])
         line_mp3 = work_dir / f"line_{idx + 1:02d}_{role}.mp3"
-        logger.info("Dialogue scène %d/%d [%s → %s, pitch=%s]", idx + 1, len(scenes), role, voice, pitch)
+        logger.info("Dialogue scène %d/%d [%s → %s, rate=%s, pitch=%s]", idx + 1, len(scenes), role, voice, rate, pitch)
         dur, words = synthesize_voiceover(
             text=scene.narration,
             output_path=line_mp3,
             voice=voice,
-            fallback_voice="fr-FR-HenriNeural",
+            fallback_voice=fallback_voice,
             rate=rate,
             pitch=pitch,
             max_retries=2,

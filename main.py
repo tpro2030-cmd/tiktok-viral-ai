@@ -446,6 +446,7 @@ def _produce_single_video(
         ass_path=ass_path,
         output_mp4_path=mp4_path,
         work_dir=job_work_dir / "render",
+        transition_sec=0.04 if is_multi_voice else 0.25,
         tail_pad_sec=tail_pad_sec,
         bgm_mood=bgm_mood,
     )

@@ -100,14 +100,16 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         character_guidance=(
             "Réutilise MOT POUR MOT les descriptions anglaises fixes de Kaël (`hero`), Dario (`villain`) "
             "et Lyra (`ally`) issues de la bible de série dans chaque `visual_prompt` selon qui apparaît à l'écran. "
-            "TRÈS IMPORTANT POUR LE LIP-SYNC : pour chaque plan où un personnage (`hero`, `villain`, `ally`) parle, "
-            "cadre-le en **medium close-up portrait facing forward or 3/4 view with clear unobstructed eyes and mouth, "
-            "well-lit face, centered head** (évite les plans de dos, profils complets ou visages masqués)."
+            "RÈGLE ABSOLUE POUR LE LIP-SYNC : pour chaque scène parlée (`hero`, `villain`, `ally`), "
+            "écris **`SOLO PORTRAIT — ONLY ONE SINGLE CHARACTER IN FRAME`** (JAMAIS deux visages côte à côte !), "
+            "cadré en **medium close-up portrait facing forward or 3/4 view with clear unobstructed eyes and mouth, "
+            "well-lit face, centered head** (évite les plans de dos, profils complets, lunettes trop sombres ou visages masqués)."
         ),
         story_rules=(
             "- **Dialogue cinématographique tendu multi-personnages** (façon série virale 3D *Arcane* / *RayFruits*) !\n"
             "- **Chaque scène DOIT préciser `speaker`** parmi `hero` (Kaël), `villain` (Dario), `ally` (Lyra) ou `narrator`.\n"
-            "- **Répliques ultra-naturelles, courtes, cinglantes ou sarcastiques** (pauses `...`, rires secs `ha ha`, tension dramatique — ex: *« J'ai jamais ressenti la moindre douleur de ma vie… ha ha ha »*).\n"
+            "- **ALTERNANCE STRICTE DES VOIX :** JAMAIS 2 scènes consécutives avec le même `speaker` ! Utilise obligatoirement les 3 voix (`villain`, `hero`, `ally`) et au maximum **1 seule scène `narrator`** (idéalement **0** pour que chaque plan montre un vrai personnage qui parle !).\n"
+            "- **Répliques ultra-naturelles, courtes, cinglantes ou sarcastiques** (pauses `...`, tension dramatique — ex: *« J'ai jamais ressenti la moindre douleur de ma vie… »*).\n"
             "- **0–2 s (Scène 1)** : balance direct une réplique choc en pleine confrontation !\n"
             "- **Dernière scène** : **CLIFFHANGER BRUTAL** + CTA série (*« Commente SUITE pour l'épisode suivant et abonne-toi à Velox ! »*)."
         ),
