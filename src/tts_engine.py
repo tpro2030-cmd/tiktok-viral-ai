@@ -145,7 +145,8 @@ def _compute_adjusted_rate(current_rate: str, current_duration: float, target_du
         pct = 0
     current_factor = max(0.5, 1.0 + pct / 100.0)
     needed_factor = current_factor * (current_duration / max(1.0, target_duration))
-    new_pct = max(-10, min(10, int(round((needed_factor - 1.0) * 100.0))))
+    min_pct = 8 if pct >= 10 else -10
+    new_pct = max(min_pct, min(22, int(round((needed_factor - 1.0) * 100.0))))
     return f"{new_pct:+d}%"
 
 
@@ -212,7 +213,7 @@ def synthesize_voiceover(
                 )
 
                 # Keep narration squarely inside the active duration profile window
-                if rate == TTS_RATE and (duration < min_pacing_sec or duration > max_pacing_sec):
+                if min_pacing_sec > 0 and max_pacing_sec < 900 and (duration < min_pacing_sec or duration > max_pacing_sec):
                     adjusted_rate = _compute_adjusted_rate(rate, duration, target_duration=target_pacing_sec)
                     if adjusted_rate != rate:
                         logger.info(

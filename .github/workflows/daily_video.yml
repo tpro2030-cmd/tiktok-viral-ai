@@ -29,6 +29,7 @@ on:
         type: choice
         options:
           - auto
+          - dark_psychology_fast
           - sms_drama_imessage
           - would_you_rather_5s
           - talking_fruits_3d

@@ -43,6 +43,57 @@ class FormatSpec:
 
 VIRAL_FORMATS: tuple[FormatSpec, ...] = (
     FormatSpec(
+        id="dark_psychology_fast",
+        name="Psychologie Rapide & Captivante (Cinéma HD)",
+        category="Psychologie",
+        badge_prefix="PSYCHO VELOX",
+        prefer_stock_video=True,
+        forbid_illustration=True,
+        multi_voice=False,
+        animate_characters=False,
+        renderer="standard",
+        visual_style_suffix=(
+            "ultra-realistic cinematic live-action film still, real human actor, shot on 35mm lens, "
+            "shallow depth of field, moody high-contrast dark luxury lighting, natural film grain, "
+            "hyper-detailed, 8k, vertical 9:16 composition, no text, no watermark"
+        ),
+        character_guidance=(
+            "Cible en stock_video_query des plans cinéma HD dynamiques avec de vrais acteurs "
+            "(ex: 'confident man dark suit', 'serious eye contact night', 'woman walking city night', "
+            "'intense face shadow', 'luxury car night', 'chess strategy dark'). Change de plan visuel à chaque scène."
+        ),
+        story_rules=(
+            "- **Format ultra-nerveux 20 à 25 secondes** : ZÉRO blabla, ZÉRO intro molle, chaque phrase claque !\n"
+            "- **0–1.5 s (Scène 1) — Hook psychologique brutal :** interpelle directement "
+            "(*« Quand quelqu'un t'humilie en public, ne te défends JAMAIS… »*, "
+            "*« 3 secondes de silence suffisent pour faire craquer un menteur… »*, "
+            "*« Voici le signe silencieux qu'une personne te jalouse en secret… »*).\n"
+            "- **Scènes 2 à 9 — Rythme accéléré (5 à 7 mots par scène) :** déroule une technique ou vérité "
+            "psychologique concrète, immédiatement applicable (psychologie noire, contrôle du silence, "
+            "langage corporel, forcer le respect, charisme froid, détecter la manipulation).\n"
+            "- **Dernière scène — Chute choc + question clivante :** lance un débat rapide "
+            "(*« Tu oserais utiliser ça ? OUI ou NON en commentaire — abonne-toi à Velox ! »*)."
+        ),
+        topic_prompt_rules=(
+            "Propose 6 sujets viraux de psychologie humaine et psychologie noire ultra-concrets "
+            "(inverser une humiliation, dominer une pièce par le silence, repérer un menteur ou un jaloux, "
+            "forcer le respect sans crier, charisme silencieux, pièges mentaux du quotidien). "
+            "Chaque titre doit promettre un secret psychologique immédiat et irrésistible."
+        ),
+        youtube_queries=(
+            "dark psychology tricks manipulation secrets #shorts",
+            "psychology facts human behavior respect silence #shorts",
+            "how to command respect psychology body language #shorts",
+        ),
+        tts_voice="fr-FR-HenriNeural",
+        tts_rate="+15%",
+        tts_pitch="-4Hz",
+        bgm_mood="fast_tension",
+        subtitle_accent_bgr="&H0000D7FF",
+        default_hashtags=("#velox", "#psychologie", "#psychologienoire", "#astuce", "#mental", "#pourtoi"),
+        short_scenes_range=(10, 12),
+    ),
+    FormatSpec(
         id="sms_drama_imessage",
         name="Conversation SMS / iMessage Dramatique",
         category="SMS & Drame",
@@ -579,40 +630,13 @@ def choose_format_for_run(
             "leaderboard": leaderboard,
         }
 
-    # 2. EXPLORE MODE (3-slot 0€ viral stack):
-    # Evening slot (18h-23h UTC) -> 1 daily animated VELOXIA episode on freshly reset free HF ZeroGPU quota
-    if hour >= 18 and "arcane_series_dialogue" in FORMAT_BY_ID:
-        chosen = FORMAT_BY_ID["arcane_series_dialogue"]
+    # 2. EXPLORE MODE (user-approved flagship format across all 3 daily slots):
+    # Accelerated, fluid, captivating Psychology Cinema HD (20-26s, 0 GPU, 128 BPM)
+    if "dark_psychology_fast" in FORMAT_BY_ID:
+        chosen = FORMAT_BY_ID["dark_psychology_fast"]
         return chosen, {
             "mode": "explore",
-            "reason": f"Créneau soir ({hour}h UTC) → 1 épisode quotidien VELOXIA animé (quota GPU gratuit)",
-            "winning_format_id": "",
-            "max_views_overall": max_views_overall,
-            "leaderboard": leaderboard,
-        }
-
-    # Daytime slots (<18h UTC) -> alternate zero-GPU high-comment engines (SMS Drama <-> Dilemma 5s)
-    zero_gpu_core = [
-        FORMAT_BY_ID[fid]
-        for fid in ("sms_drama_imessage", "would_you_rather_5s")
-        if fid in FORMAT_BY_ID
-    ]
-    if zero_gpu_core:
-        # Pick the one with fewest runs (tie-break: not last_format_id, then least recently tested)
-        zero_gpu_core.sort(
-            key=lambda s: (
-                leaderboard[s.id]["runs_in_history"],
-                1 if s.id == last_format_id else 0,
-                leaderboard[s.id]["last_tested_idx"],
-            )
-        )
-        chosen = zero_gpu_core[0]
-        return chosen, {
-            "mode": "explore",
-            "reason": (
-                f"Créneau jour ({hour}h UTC, 0 GPU illimité) → {chosen.id} "
-                f"(record {max_views_overall} / cible {BREAKOUT_VIEW_THRESHOLD} vues)"
-            ),
+            "reason": "Format principal Velox : Psychologie Rapide & Captivante (20–26 s, Cinéma HD, 0 GPU)",
             "winning_format_id": "",
             "max_views_overall": max_views_overall,
             "leaderboard": leaderboard,

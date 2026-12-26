@@ -75,27 +75,27 @@ LAB_FORMAT: str = os.getenv("LAB_FORMAT", "auto").strip().lower() or "auto"
 
 DURATION_PROFILES: dict[str, dict[str, float | int | str]] = {
     "short": {
-        "label": "Histoire courte émotionnelle (34-40 s)",
-        "min_duration_sec": 28.0,
-        "target_min_duration_sec": 34.0,
-        "target_max_duration_sec": 41.0,
-        "soft_max_warn_sec": 43.0,
-        "max_duration_sec": 48.0,
-        "tts_target_sec": 36.5,
-        "tts_min_pacing_sec": 33.8,
-        "tts_max_pacing_sec": 40.5,
-        "expand_trigger_sec": 33.0,
-        "trim_trigger_sec": 42.0,
-        "min_words": 82,
-        "max_words": 100,
-        "ideal_words": 90,
-        "word_floor": 74,
-        "word_ceiling": 110,
-        "min_scenes": 9,
-        "max_scenes": 11,
-        "words_per_scene": "8 à 11",
-        "sec_per_scene": "3 à 4",
-        "twist_window": "~17–20 s, Scènes 5–6",
+        "label": "Psychologie Rapide & Fluide (20-26 s)",
+        "min_duration_sec": 17.5,
+        "target_min_duration_sec": 20.0,
+        "target_max_duration_sec": 26.0,
+        "soft_max_warn_sec": 27.5,
+        "max_duration_sec": 32.0,
+        "tts_target_sec": 23.0,
+        "tts_min_pacing_sec": 20.0,
+        "tts_max_pacing_sec": 26.0,
+        "expand_trigger_sec": 18.5,
+        "trim_trigger_sec": 27.5,
+        "min_words": 56,
+        "max_words": 70,
+        "ideal_words": 63,
+        "word_floor": 48,
+        "word_ceiling": 78,
+        "min_scenes": 10,
+        "max_scenes": 12,
+        "words_per_scene": "5 à 7",
+        "sec_per_scene": "environ 2",
+        "twist_window": "~11–14 s, Scènes 5–6",
     },
     "long": {
         "label": "Histoire complète émotionnelle (61-65 s)",
@@ -124,12 +124,11 @@ DURATION_PROFILES: dict[str, dict[str, float | int | str]] = {
 
 
 def resolve_video_format(mode: str | None = None, utc_hour: int | None = None) -> str:
-    """Resolve 'short' or 'long' format (auto = 2 short daytime + 1 long evening prime-time)."""
+    """Resolve 'short' or 'long' format (auto always defaults to fast 20-26s 'short')."""
     raw = (VIDEO_FORMAT if mode is None else mode).strip().lower()
     if raw in ("short", "long"):
         return raw
-    hour = datetime.now(timezone.utc).hour if utc_hour is None else int(utc_hour)
-    return "long" if 18 <= hour <= 23 else "short"
+    return "short"
 AUDIO_LUFS_TARGET: float = -14.0
 AUDIO_TRUE_PEAK: float = -1.5
 AUDIO_LRA_TARGET: float = 11.0

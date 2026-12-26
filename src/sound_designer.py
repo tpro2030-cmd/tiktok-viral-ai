@@ -362,7 +362,9 @@ def generate_transition_sfx(
     buffer = [0.0] * total_samples
     active_mood = (mood or "emotional_piano").strip().lower()
 
-    if active_mood == "suspense":
+    if active_mood == "fast_tension":
+        intro_gain, cut_gain, twist_gain = 0.95, 0.42, 0.72
+    elif active_mood == "suspense":
         intro_gain, cut_gain, twist_gain = 0.90, 0.48, 0.65
     elif active_mood == "upbeat":
         intro_gain, cut_gain, twist_gain = 0.52, 0.34, 0.45
@@ -375,7 +377,8 @@ def generate_transition_sfx(
     if mid_twist_time is not None and 5.0 < mid_twist_time < duration_sec - 4.0:
         _add_sub_boom(buffer, start_sec=mid_twist_time, duration_sec=0.60, gain=twist_gain)
 
-    _write_wav_mono(output_path, buffer, peak_target=0.74 if active_mood == "suspense" else 0.68)
+    peak_target = 0.78 if active_mood == "fast_tension" else (0.74 if active_mood == "suspense" else 0.68)
+    _write_wav_mono(output_path, buffer, peak_target=peak_target)
     logger.info(
         "Piste SFX (%s) générée : %s (intro + %d cuts%s)",
         active_mood,
