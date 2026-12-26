@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-26T08:16:16.899753+00:00",
+  "updated_at": "2026-12-26T08:58:11.265971+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261225",
   "account": {
@@ -29,7 +29,7 @@
       "followers": 5,
       "likes_total": 52,
       "video_count": 8,
-      "avg_views": 197.8
+      "avg_views": 199.9
     }
   ],
   "videos": [
@@ -129,11 +129,11 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798228289,
-      "view_count": 134,
+      "view_count": 151,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 134.0,
+      "score": 151.0,
       "engagement_rate": 0.0,
       "category": "Psychologie",
       "format_id": ""
@@ -156,6 +156,24 @@
   ],
   "alerted_milestones": [],
   "format_leaderboard": {
+    "sms_drama_imessage": {
+      "name": "Conversation SMS / iMessage Dramatique",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
+    "would_you_rather_5s": {
+      "name": "Dilemme Impossible / Tu Préfères (Chrono 5s)",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
     "talking_fruits_3d": {
       "name": "Fruits & Aliments Parlants 3D (Pixar)",
       "runs_in_history": 1,
@@ -167,12 +185,12 @@
     },
     "arcane_series_dialogue": {
       "name": "Mini-Série 3D Style Arcane (Dialogue Multi-Voix)",
-      "runs_in_history": 1,
+      "runs_in_history": 2,
       "tracked_videos": 0,
       "max_views": 0,
       "avg_views": 0.0,
       "best_score": 0.0,
-      "last_tested_idx": 22
+      "last_tested_idx": 23
     },
     "anime_story": {
       "name": "Micro-Histoire Anime Cinéma",
