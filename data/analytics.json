@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-25T22:08:09.973699+00:00",
+  "updated_at": "2026-12-26T07:01:49.686394+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261225",
   "account": {
     "display_name": "Velox",
     "follower_count": 5,
     "following_count": 14,
-    "likes_count": 51,
-    "video_count": 7
+    "likes_count": 52,
+    "video_count": 8
   },
   "snapshots": [
     {
@@ -23,6 +23,13 @@
       "likes_total": 51,
       "video_count": 7,
       "avg_views": 197.4
+    },
+    {
+      "date": "2026-12-26",
+      "followers": 5,
+      "likes_total": 52,
+      "video_count": 8,
+      "avg_views": 196.2
     }
   ],
   "videos": [
@@ -32,13 +39,14 @@
       "duration": 62,
       "bucket": "long",
       "create_time": 1798112667,
-      "view_count": 239,
+      "view_count": 240,
       "like_count": 14,
       "comment_count": 0,
       "share_count": 0,
-      "score": 407.0,
-      "engagement_rate": 0.0586,
-      "category": ""
+      "score": 408.0,
+      "engagement_rate": 0.0583,
+      "category": "",
+      "format_id": ""
     },
     {
       "id": "7722959167702568231",
@@ -52,7 +60,8 @@
       "share_count": 1,
       "score": 331.0,
       "engagement_rate": 0.0255,
-      "category": "Psychologie"
+      "category": "Psychologie",
+      "format_id": ""
     },
     {
       "id": "7723013695743331623",
@@ -66,7 +75,23 @@
       "share_count": 0,
       "score": 279.0,
       "engagement_rate": 0.0123,
-      "category": "Psychologie"
+      "category": "Psychologie",
+      "format_id": ""
+    },
+    {
+      "id": "7723206142179970337",
+      "title": "Cette technique de manipulation psychologique force n'importe qui à tout dire sans s'en rendre compte. As-tu déjà subi ç",
+      "duration": 40,
+      "bucket": "short",
+      "create_time": 1798199065,
+      "view_count": 242,
+      "like_count": 2,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 266.0,
+      "engagement_rate": 0.0083,
+      "category": "Psychologie",
+      "format_id": ""
     },
     {
       "id": "7722922110250749223",
@@ -80,21 +105,8 @@
       "share_count": 0,
       "score": 246.0,
       "engagement_rate": 0.0043,
-      "category": "Psychologie"
-    },
-    {
-      "id": "7723206142179970337",
-      "title": "Cette technique de manipulation psychologique force n'importe qui à tout dire sans s'en rendre compte. As-tu déjà subi ç",
-      "duration": 40,
-      "bucket": "short",
-      "create_time": 1798199065,
-      "view_count": 200,
-      "like_count": 2,
-      "comment_count": 0,
-      "share_count": 0,
-      "score": 224.0,
-      "engagement_rate": 0.01,
-      "category": "Psychologie"
+      "category": "Psychologie",
+      "format_id": ""
     },
     {
       "id": "7723291254489992481",
@@ -102,13 +114,14 @@
       "duration": 37,
       "bucket": "short",
       "create_time": 1798218884,
-      "view_count": 161,
+      "view_count": 231,
       "like_count": 1,
       "comment_count": 0,
       "share_count": 0,
-      "score": 173.0,
-      "engagement_rate": 0.0062,
-      "category": "Faits cachés"
+      "score": 243.0,
+      "engagement_rate": 0.0043,
+      "category": "Faits cachés",
+      "format_id": ""
     },
     {
       "id": "7723331651790540065",
@@ -116,13 +129,96 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798228289,
-      "view_count": 70,
+      "view_count": 125,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 70.0,
+      "score": 125.0,
       "engagement_rate": 0.0,
-      "category": "Psychologie"
+      "category": "Psychologie",
+      "format_id": ""
+    },
+    {
+      "id": "7723368925429271847",
+      "title": "Le temps finit par refermer les portes qu'on a trop longtemps attendues. Tu rouvres ou tu laisses fermer ? #velox #histo",
+      "duration": 35,
+      "bucket": "short",
+      "create_time": 1798236965,
+      "view_count": 20,
+      "like_count": 1,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 32.0,
+      "engagement_rate": 0.05,
+      "category": "",
+      "format_id": ""
     }
-  ]
+  ],
+  "alerted_milestones": [],
+  "format_leaderboard": {
+    "talking_fruits_3d": {
+      "name": "Fruits & Aliments Parlants 3D (Pixar)",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
+    "anime_story": {
+      "name": "Micro-Histoire Anime Cinéma",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
+    "pixar_3d_fable": {
+      "name": "Fable & Histoire 3D Pixar",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
+    "serial_thriller_part": {
+      "name": "Histoire à Suite / Cliffhanger (Partie 1)",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
+    "quiz_brain_challenge": {
+      "name": "Défi / Quiz Mental 5 Secondes",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
+    "mindblowing_3d_pov": {
+      "name": "Simulation 3D / POV 'Et Si...'",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    },
+    "emotional_actors": {
+      "name": "Micro-Histoire Humaine (Acteurs Réels)",
+      "runs_in_history": 0,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": -1
+    }
+  },
+  "lab_mode": "explore"
 }

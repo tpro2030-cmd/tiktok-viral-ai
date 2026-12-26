@@ -184,5 +184,15 @@
     "source": "youtube_viral",
     "created_at": "2026-12-25T22:10:10.401863+00:00",
     "youtube_video_id": "V1JTiNDuWHE"
+  },
+  {
+    "slug": "le-citron-piege-ton-cerveau-et-detruit-ton-sommeil",
+    "title": "Le citron piège ton cerveau et détruit ton sommeil",
+    "category": "Fruits Parlants 3D",
+    "source_url": "https://www.youtube.com/watch?v=tu9FIvU_3IU",
+    "source": "youtube_viral",
+    "created_at": "2026-12-26T07:09:14.952977+00:00",
+    "youtube_video_id": "tu9FIvU_3IU",
+    "format_id": "talking_fruits_3d"
   }
 ]
