@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-26T07:30:21.393702+00:00",
+  "updated_at": "2026-12-26T08:03:12.781178+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261225",
   "account": {
@@ -29,7 +29,7 @@
       "followers": 5,
       "likes_total": 52,
       "video_count": 8,
-      "avg_views": 196.8
+      "avg_views": 197.5
     }
   ],
   "videos": [
@@ -114,11 +114,11 @@
       "duration": 37,
       "bucket": "short",
       "create_time": 1798218884,
-      "view_count": 231,
+      "view_count": 232,
       "like_count": 1,
       "comment_count": 0,
       "share_count": 0,
-      "score": 243.0,
+      "score": 244.0,
       "engagement_rate": 0.0043,
       "category": "Faits cachés",
       "format_id": ""
@@ -129,11 +129,11 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798228289,
-      "view_count": 127,
+      "view_count": 132,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 127.0,
+      "score": 132.0,
       "engagement_rate": 0.0,
       "category": "Psychologie",
       "format_id": ""
@@ -167,12 +167,12 @@
     },
     "arcane_series_dialogue": {
       "name": "Mini-Série 3D Style Arcane (Dialogue Multi-Voix)",
-      "runs_in_history": 0,
+      "runs_in_history": 1,
       "tracked_videos": 0,
       "max_views": 0,
       "avg_views": 0.0,
       "best_score": 0.0,
-      "last_tested_idx": -1
+      "last_tested_idx": 22
     },
     "anime_story": {
       "name": "Micro-Histoire Anime Cinéma",
