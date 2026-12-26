@@ -38,9 +38,77 @@ class FormatSpec:
     short_scenes_range: tuple[int, int] = (8, 9)
     multi_voice: bool = False
     animate_characters: bool = False
+    renderer: str = "standard"
 
 
 VIRAL_FORMATS: tuple[FormatSpec, ...] = (
+    FormatSpec(
+        id="sms_drama_imessage",
+        name="Conversation SMS / iMessage Dramatique",
+        category="SMS & Drame",
+        badge_prefix="VELOX SMS",
+        prefer_stock_video=True,
+        forbid_illustration=True,
+        multi_voice=True,
+        animate_characters=False,
+        renderer="sms",
+        visual_style_suffix="rainy moody night city street bokeh background, vertical 9:16",
+        character_guidance="Échange SMS hyper réaliste entre 2 personnes (homme/femme) sans artefact IA.",
+        story_rules=(
+            "- **Conversation SMS style iMessage (10 à 13 messages courts)** : trahison, secret découvert, rupture, mensonge ou sacrifice.\n"
+            "- **Message 1 (0–2 s)** : balance direct une bombe émotionnelle (jamais 'Salut ça va ?').\n"
+            "- **Twist brutal à la fin** + question clivante qui force les commentaires (*« Qui a tort : LUI ou ELLE ? »*)."
+        ),
+        topic_prompt_rules=(
+            "Propose 6 scénarios ultra-addictifs de **conversations SMS dramatiques** "
+            "(trahison de couple, secret découvert sur le téléphone, mensonge du meilleur ami, veille de mariage, "
+            "sacrifice d'un parent, mauvais numéro). Chaque titre doit donner envie de lire jusqu'au dernier SMS."
+        ),
+        youtube_queries=(
+            "texting story plot twist drama #shorts",
+            "fake text message betrayal story #shorts",
+        ),
+        tts_voice="fr-FR-DeniseNeural",
+        tts_rate="+8%",
+        tts_pitch="+6Hz",
+        bgm_mood="suspense",
+        subtitle_accent_bgr="&H0000D7FF",
+        default_hashtags=("#velox", "#sms", "#histoire", "#trahison", "#discussion", "#pourtoi"),
+        short_scenes_range=(10, 12),
+    ),
+    FormatSpec(
+        id="would_you_rather_5s",
+        name="Dilemme Impossible / Tu Préfères (Chrono 5s)",
+        category="Dilemme & Débat",
+        badge_prefix="TU PREFERES",
+        prefer_stock_video=False,
+        forbid_illustration=True,
+        multi_voice=False,
+        animate_characters=False,
+        renderer="dilemma",
+        visual_style_suffix="bold split screen red and blue game show card vertical 9:16",
+        character_guidance="Cartes graphiques Split-Screen Rouge vs Bleu ultra-lisibles avec chrono animé.",
+        story_rules=(
+            "- **3 dilemmes 'Tu Préfères' impossibles** de plus en plus difficiles (amour, argent, loyauté, vérité).\n"
+            "- **Chrono 4–5 s** avec bips sonores avant la révélation des pourcentages.\n"
+            "- **Objectif #1 :** déclencher un maximum de commentaires (*« 100 % Bleu ! »* / *« Rouge sans hésiter ! »*)."
+        ),
+        topic_prompt_rules=(
+            "Propose 6 thèmes viraux de **dilemmes impossibles / Tu Préfères** "
+            "(argent vs loyauté, amour vs carrière, vérité qui fait mal vs mensonge qui protège, pouvoir sombre, choix de vie)."
+        ),
+        youtube_queries=(
+            "would you rather hard choices psychology #shorts",
+            "impossible dilemmas quiz #shorts",
+        ),
+        tts_voice="fr-FR-HenriNeural",
+        tts_rate="+8%",
+        tts_pitch="+4Hz",
+        bgm_mood="upbeat",
+        subtitle_accent_bgr="&H00FFE600",
+        default_hashtags=("#velox", "#tupreferes", "#dilemme", "#debat", "#choix", "#pourtoi"),
+        short_scenes_range=(3, 3),
+    ),
     FormatSpec(
         id="talking_fruits_3d",
         name="Fruits & Aliments Parlants 3D (Pixar)",
@@ -443,10 +511,12 @@ def choose_format_for_run(
     analytics_data: dict[str, Any] | None,
     history: Sequence[dict[str, Any]] | None,
     forced_format: str = "auto",
+    utc_hour: int | None = None,
 ) -> tuple[FormatSpec, dict[str, Any]]:
-    """Select the next format: rotate all 7 until one crosses 1 000 views, then lock in."""
+    """Select next format: LOCK-IN at 1 000 views; EXPLORE uses 3-slot 0€ daily mix (SMS/Dilemma day, VELOXIA evening)."""
     hist_list = list(history or [])
     leaderboard = summarize_format_leaderboard(analytics_data, hist_list)
+    hour = datetime.now(timezone.utc).hour if utc_hour is None else int(utc_hour)
 
     all_videos = (analytics_data or {}).get("videos", []) if isinstance(analytics_data, dict) else []
     max_views_overall = max(
@@ -498,7 +568,6 @@ def choose_format_for_run(
                 "max_views_overall": max_views_overall,
                 "leaderboard": leaderboard,
             }
-        # Exploration slot during lock-in (prefer untested or least-recently-tested non-winner)
         others = [s for s in VIRAL_FORMATS if s.id != winner_id]
         others.sort(key=lambda s: (leaderboard[s.id]["runs_in_history"] > 0, leaderboard[s.id]["last_tested_idx"]))
         chosen = others[0]
@@ -510,15 +579,57 @@ def choose_format_for_run(
             "leaderboard": leaderboard,
         }
 
-    # 2. EXPLORE MODE: rotate across untested formats first, then promising/least-recently-tested
-    untested = [spec for spec in VIRAL_FORMATS if leaderboard[spec.id]["runs_in_history"] == 0]
+    # 2. EXPLORE MODE (3-slot 0€ viral stack):
+    # Evening slot (18h-23h UTC) -> 1 daily animated VELOXIA episode on freshly reset free HF ZeroGPU quota
+    if hour >= 18 and "arcane_series_dialogue" in FORMAT_BY_ID:
+        chosen = FORMAT_BY_ID["arcane_series_dialogue"]
+        return chosen, {
+            "mode": "explore",
+            "reason": f"Créneau soir ({hour}h UTC) → 1 épisode quotidien VELOXIA animé (quota GPU gratuit)",
+            "winning_format_id": "",
+            "max_views_overall": max_views_overall,
+            "leaderboard": leaderboard,
+        }
+
+    # Daytime slots (<18h UTC) -> alternate zero-GPU high-comment engines (SMS Drama <-> Dilemma 5s)
+    zero_gpu_core = [
+        FORMAT_BY_ID[fid]
+        for fid in ("sms_drama_imessage", "would_you_rather_5s")
+        if fid in FORMAT_BY_ID
+    ]
+    if zero_gpu_core:
+        # Pick the one with fewest runs (tie-break: not last_format_id, then least recently tested)
+        zero_gpu_core.sort(
+            key=lambda s: (
+                leaderboard[s.id]["runs_in_history"],
+                1 if s.id == last_format_id else 0,
+                leaderboard[s.id]["last_tested_idx"],
+            )
+        )
+        chosen = zero_gpu_core[0]
+        return chosen, {
+            "mode": "explore",
+            "reason": (
+                f"Créneau jour ({hour}h UTC, 0 GPU illimité) → {chosen.id} "
+                f"(record {max_views_overall} / cible {BREAKOUT_VIEW_THRESHOLD} vues)"
+            ),
+            "winning_format_id": "",
+            "max_views_overall": max_views_overall,
+            "leaderboard": leaderboard,
+        }
+
+    # Fallback rotation across remaining zero-GPU untested formats
+    untested = [
+        spec for spec in VIRAL_FORMATS
+        if leaderboard[spec.id]["runs_in_history"] == 0 and not spec.animate_characters
+    ]
     if untested:
         chosen = untested[0]
         tested_count = len(VIRAL_FORMATS) - len(untested)
         return chosen, {
             "mode": "explore",
             "reason": (
-                f"Exploration {tested_count + 1}/{len(VIRAL_FORMATS)} "
+                f"Exploration 0-GPU {tested_count + 1}/{len(VIRAL_FORMATS)} "
                 f"(record actuel {max_views_overall} / cible {BREAKOUT_VIEW_THRESHOLD} vues)"
             ),
             "winning_format_id": "",
@@ -526,7 +637,7 @@ def choose_format_for_run(
             "leaderboard": leaderboard,
         }
 
-    # All 7 tested: give promising formats (500-999 views) extra runs on even history slots
+    # Promising formats (500-999 views) extra boost
     promising = [
         (fid, row)
         for fid, row in leaderboard.items()
@@ -544,7 +655,6 @@ def choose_format_for_run(
             "leaderboard": leaderboard,
         }
 
-    # Otherwise pick least-recently-tested format (strictly avoiding back-to-back repeat)
     candidates = [spec for spec in VIRAL_FORMATS if spec.id != last_format_id] or list(VIRAL_FORMATS)
     candidates.sort(key=lambda s: leaderboard[s.id]["last_tested_idx"])
     chosen = candidates[0]

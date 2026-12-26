@@ -29,6 +29,8 @@ on:
         type: choice
         options:
           - auto
+          - sms_drama_imessage
+          - would_you_rather_5s
           - talking_fruits_3d
           - arcane_series_dialogue
           - anime_story

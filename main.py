@@ -41,6 +41,7 @@ from src.config import (
     WORK_DIR,
     resolve_video_format,
 )
+from src.dilemma_engine import build_dilemma_video, generate_dilemma_script
 from src.format_lab import (
     FormatSpec,
     choose_format_for_run,
@@ -56,6 +57,7 @@ from src.notifier import (
 from src.publisher import publish_video
 from src.qa_checker import check_video
 from src.scriptwriter import expand_script_for_duration, generate_script, trim_script_for_duration
+from src.sms_engine import build_sms_video, generate_sms_script
 from src.subtitle_engine import generate_ass_subtitles
 from src.topic_selector import Topic, load_history, record_topic, select_topics
 from src.tts_engine import (
@@ -221,12 +223,14 @@ def _produce_single_video(
     job_work_dir.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     format_label = format_spec.name if format_spec else str(profile["label"])
+    renderer = getattr(format_spec, "renderer", "standard") if format_spec is not None else "standard"
     is_multi_voice = bool(format_spec is not None and getattr(format_spec, "multi_voice", False))
+    is_series_episode = is_multi_voice and renderer == "standard"
     series_context = ""
     series_episode_num: int | None = None
     series_badge_override = ""
 
-    if is_multi_voice:
+    if is_series_episode:
         series_state = load_series_state(SERIES_STATE_FILE)
         series_title = str(series_state.get("series_title", "VELOXIA")).strip().upper() or "VELOXIA"
         series_episode_num = int(series_state.get("next_episode", 1))
@@ -266,91 +270,89 @@ def _produce_single_video(
     logger.info("Source : %s", topic.source_url)
     logger.info("=" * 72)
 
-    # 1. Scriptwriting (gemini-3.5-flash-lite, calibrated to active Viral Lab format)
-    script = generate_script(
-        topic,
-        video_format=video_format,
-        optimization_block=optimization_block,
-        format_spec=format_spec,
-        series_context=series_context,
-    )
+    mp4_path = OUTPUT_DIR / f"{prefix}.mp4"
+    cover_path = OUTPUT_DIR / f"{prefix}_cover.png"
+    story_path = OUTPUT_DIR / f"{prefix}_story.jpg"
+    episode_recap = ""
+    cliffhanger = ""
 
-    # 2. Expressive French TTS matching the active Viral Lab format (or multi-voice dialogue!)
-    audio_path = job_work_dir / "narration.mp3"
-    tts_min = float(profile["tts_min_pacing_sec"])
-    tts_max = float(profile["tts_max_pacing_sec"])
-    tts_target = float(profile["tts_target_sec"])
-    tts_kwargs: dict[str, object] = {
-        "min_pacing_sec": tts_min,
-        "max_pacing_sec": tts_max,
-        "target_pacing_sec": tts_target,
-    }
-    if format_spec is not None:
-        tts_kwargs["voice"] = format_spec.tts_voice
-        tts_kwargs["rate"] = format_spec.tts_rate
-        tts_kwargs["pitch"] = format_spec.tts_pitch
+    if renderer in ("sms", "dilemma"):
+        if renderer == "sms":
+            native_script = generate_sms_script(
+                topic,
+                history=history,
+                optimization_block=optimization_block,
+            )
+            mp4_path, audio_duration, bg_img = build_sms_video(
+                native_script,
+                mp4_path,
+                job_work_dir / "sms",
+            )
+        else:
+            native_script = generate_dilemma_script(
+                topic,
+                history=history,
+                optimization_block=optimization_block,
+            )
+            mp4_path, audio_duration, bg_img = build_dilemma_video(
+                native_script,
+                mp4_path,
+                job_work_dir / "dilemma",
+            )
 
-    exact_scene_durations: list[float] | None = None
-    dialogue_line_paths: list[Path] | None = None
-    if is_multi_voice:
-        audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
-            script.scenes,
-            audio_path,
-            job_work_dir / "dialogue",
+        cover_title = native_script.cover_title
+        cover_subtitle = native_script.cover_subtitle
+        tiktok_description = native_script.tiktok_description
+        hashtags = list(native_script.hashtags)
+        story_question = native_script.story_question
+        story_option_a = native_script.story_option_a
+        story_option_b = native_script.story_option_b
+
+        generate_cover(
+            background_image_path=bg_img,
+            cover_title=cover_title,
+            cover_subtitle=cover_subtitle,
+            output_path=cover_path,
         )
+        try:
+            generate_story_card(
+                background_image_path=bg_img,
+                category=topic.category,
+                cover_title=cover_title,
+                story_question=story_question,
+                option_a=story_option_a,
+                option_b=story_option_b,
+                output_path=story_path,
+            )
+        except Exception as exc:
+            logger.warning("Impossible de générer la carte Story (%s).", type(exc).__name__)
     else:
-        audio_duration, word_timings = synthesize_voiceover(
-            script.full_narration,
-            audio_path,
-            **tts_kwargs,  # type: ignore[arg-type]
+        # 1. Scriptwriting (gemini-3.5-flash-lite, calibrated to active Viral Lab format)
+        script = generate_script(
+            topic,
+            video_format=video_format,
+            optimization_block=optimization_block,
+            format_spec=format_spec,
+            series_context=series_context,
         )
 
-    # Keep strictly inside the active format window
-    if audio_duration < float(profile["expand_trigger_sec"]):
-        expanded_script = expand_script_for_duration(
-            script,
-            audio_duration,
-            video_format=video_format,
-            optimization_block=optimization_block,
-            format_spec=format_spec,
-            series_context=series_context,
-        )
-        expanded_audio_path = job_work_dir / "narration_expanded.mp3"
-        if is_multi_voice:
-            exp_dur, exp_words, exp_scene_durs, exp_line_paths = synthesize_dialogue_voiceover(
-                expanded_script.scenes,
-                expanded_audio_path,
-                job_work_dir / "dialogue_expanded",
-            )
-        else:
-            exp_dur, exp_words = synthesize_voiceover(
-                expanded_script.full_narration,
-                expanded_audio_path,
-                **tts_kwargs,  # type: ignore[arg-type]
-            )
-            exp_scene_durs, exp_line_paths = None, None
-        if exp_dur > audio_duration:
-            script = expanded_script
-            audio_duration = exp_dur
-            word_timings = exp_words
-            exact_scene_durations = exp_scene_durs
-            dialogue_line_paths = exp_line_paths
-            shutil.move(str(expanded_audio_path), str(audio_path))
-        else:
-            logger.warning(
-                "Extension ignorée (%.2fs <= %.2fs original) : conservation du script initial plus long.",
-                exp_dur,
-                audio_duration,
-            )
-    elif audio_duration > float(profile["trim_trigger_sec"]):
-        script = trim_script_for_duration(
-            script,
-            audio_duration,
-            video_format=video_format,
-            optimization_block=optimization_block,
-            format_spec=format_spec,
-            series_context=series_context,
-        )
+        # 2. Expressive French TTS matching the active Viral Lab format (or multi-voice dialogue!)
+        audio_path = job_work_dir / "narration.mp3"
+        tts_min = float(profile["tts_min_pacing_sec"])
+        tts_max = float(profile["tts_max_pacing_sec"])
+        tts_target = float(profile["tts_target_sec"])
+        tts_kwargs: dict[str, object] = {
+            "min_pacing_sec": tts_min,
+            "max_pacing_sec": tts_max,
+            "target_pacing_sec": tts_target,
+        }
+        if format_spec is not None:
+            tts_kwargs["voice"] = format_spec.tts_voice
+            tts_kwargs["rate"] = format_spec.tts_rate
+            tts_kwargs["pitch"] = format_spec.tts_pitch
+
+        exact_scene_durations: list[float] | None = None
+        dialogue_line_paths: list[Path] | None = None
         if is_multi_voice:
             audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
                 script.scenes,
@@ -364,92 +366,156 @@ def _produce_single_video(
                 **tts_kwargs,  # type: ignore[arg-type]
             )
 
-    tail_pad_sec = TAIL_PAD_SEC
-    target_min_sec = float(profile["target_min_duration_sec"])
-    if audio_duration + tail_pad_sec < target_min_sec:
-        tail_pad_sec = min(4.0, round(target_min_sec - audio_duration + 0.2, 2))
-        logger.info(
-            "Outro musical ajusté (+%.2fs) pour garantir une durée >= %.1fs (%s).",
-            tail_pad_sec,
-            target_min_sec,
-            video_format,
-        )
+        # Keep strictly inside the active format window
+        if audio_duration < float(profile["expand_trigger_sec"]):
+            expanded_script = expand_script_for_duration(
+                script,
+                audio_duration,
+                video_format=video_format,
+                optimization_block=optimization_block,
+                format_spec=format_spec,
+                series_context=series_context,
+            )
+            expanded_audio_path = job_work_dir / "narration_expanded.mp3"
+            if is_multi_voice:
+                exp_dur, exp_words, exp_scene_durs, exp_line_paths = synthesize_dialogue_voiceover(
+                    expanded_script.scenes,
+                    expanded_audio_path,
+                    job_work_dir / "dialogue_expanded",
+                )
+            else:
+                exp_dur, exp_words = synthesize_voiceover(
+                    expanded_script.full_narration,
+                    expanded_audio_path,
+                    **tts_kwargs,  # type: ignore[arg-type]
+                )
+                exp_scene_durs, exp_line_paths = None, None
+            if exp_dur > audio_duration:
+                script = expanded_script
+                audio_duration = exp_dur
+                word_timings = exp_words
+                exact_scene_durations = exp_scene_durs
+                dialogue_line_paths = exp_line_paths
+                shutil.move(str(expanded_audio_path), str(audio_path))
+            else:
+                logger.warning(
+                    "Extension ignorée (%.2fs <= %.2fs original) : conservation du script initial plus long.",
+                    exp_dur,
+                    audio_duration,
+                )
+        elif audio_duration > float(profile["trim_trigger_sec"]):
+            script = trim_script_for_duration(
+                script,
+                audio_duration,
+                video_format=video_format,
+                optimization_block=optimization_block,
+                format_spec=format_spec,
+                series_context=series_context,
+            )
+            if is_multi_voice:
+                audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
+                    script.scenes,
+                    audio_path,
+                    job_work_dir / "dialogue",
+                )
+            else:
+                audio_duration, word_timings = synthesize_voiceover(
+                    script.full_narration,
+                    audio_path,
+                    **tts_kwargs,  # type: ignore[arg-type]
+                )
 
-    # 3. Visuals matching format (Coverr HD for live-action vs stylized 3D/Anime AI PNGs) + cover + Story Quiz
-    scenes_dir = job_work_dir / "scenes"
-    prefer_stock = format_spec.prefer_stock_video if format_spec is not None else True
-    scene_images = generate_scene_images(script.scenes, topic, scenes_dir, prefer_stock_video=prefer_stock)
-    bg_img = _pick_image_background(scene_images)
-    cover_path = OUTPUT_DIR / f"{prefix}_cover.png"
-    generate_cover(
-        background_image_path=bg_img,
-        cover_title=script.cover_title,
-        cover_subtitle=script.cover_subtitle,
-        output_path=cover_path,
-    )
-    story_path = OUTPUT_DIR / f"{prefix}_story.jpg"
-    try:
-        generate_story_card(
+        tail_pad_sec = TAIL_PAD_SEC
+        target_min_sec = float(profile["target_min_duration_sec"])
+        if audio_duration + tail_pad_sec < target_min_sec:
+            tail_pad_sec = min(4.0, round(target_min_sec - audio_duration + 0.2, 2))
+            logger.info(
+                "Outro musical ajusté (+%.2fs) pour garantir une durée >= %.1fs (%s).",
+                tail_pad_sec,
+                target_min_sec,
+                video_format,
+            )
+
+        # 3. Visuals matching format (Coverr HD for live-action vs stylized 3D/Anime AI PNGs) + cover + Story Quiz
+        scenes_dir = job_work_dir / "scenes"
+        prefer_stock = format_spec.prefer_stock_video if format_spec is not None else True
+        scene_images = generate_scene_images(script.scenes, topic, scenes_dir, prefer_stock_video=prefer_stock)
+        bg_img = _pick_image_background(scene_images)
+        generate_cover(
             background_image_path=bg_img,
-            category=topic.category,
             cover_title=script.cover_title,
-            story_question=script.story_question,
-            option_a=script.story_option_a,
-            option_b=script.story_option_b,
-            output_path=story_path,
+            cover_subtitle=script.cover_subtitle,
+            output_path=cover_path,
         )
-    except Exception as exc:
-        logger.warning("Impossible de générer la carte Story (%s).", type(exc).__name__)
+        try:
+            generate_story_card(
+                background_image_path=bg_img,
+                category=topic.category,
+                cover_title=script.cover_title,
+                story_question=script.story_question,
+                option_a=script.story_option_a,
+                option_b=script.story_option_b,
+                output_path=story_path,
+            )
+        except Exception as exc:
+            logger.warning("Impossible de générer la carte Story (%s).", type(exc).__name__)
 
-    scene_durations = (
-        exact_scene_durations
-        if exact_scene_durations is not None and len(exact_scene_durations) == len(scene_images)
-        else allocate_scene_durations(script.scenes, audio_duration)
-    )
-
-    # 3b. Free Hugging Face ZeroGPU talking-character animation / lip-sync (falls back to clean PNGs)
-    if (
-        ENABLE_CHARACTER_ANIMATION
-        and format_spec is not None
-        and getattr(format_spec, "animate_characters", False)
-    ):
-        scene_images = animate_scene_assets(
-            scene_assets=scene_images,
-            scenes=script.scenes,
-            scene_durations=scene_durations,
-            work_dir=job_work_dir / "animated_scenes",
-            dialogue_audio_paths=dialogue_line_paths,
-            hf_token=HF_TOKEN,
-            max_animated_scenes=HF_MAX_ANIMATED_SCENES,
+        scene_durations = (
+            exact_scene_durations
+            if exact_scene_durations is not None and len(exact_scene_durations) == len(scene_images)
+            else allocate_scene_durations(script.scenes, audio_duration)
         )
 
-    # 4. Dynamic Montserrat-Black ASS subtitles + format badge & signature accent color
-    ass_path = job_work_dir / "subtitles.ass"
-    episode_number = len(history) + 1
-    sub_kwargs: dict[str, object] = {
-        "cover_title": script.cover_title,
-        "episode_number": episode_number,
-        "total_duration": audio_duration + tail_pad_sec,
-    }
-    if format_spec is not None:
-        sub_kwargs["badge_prefix"] = series_badge_override or format_spec.badge_prefix
-        sub_kwargs["accent_color_bgr"] = format_spec.subtitle_accent_bgr
-    generate_ass_subtitles(word_timings, ass_path, **sub_kwargs)  # type: ignore[arg-type]
+        # 3b. Free Hugging Face ZeroGPU talking-character animation / lip-sync (falls back to clean PNGs)
+        if (
+            ENABLE_CHARACTER_ANIMATION
+            and format_spec is not None
+            and getattr(format_spec, "animate_characters", False)
+        ):
+            scene_images = animate_scene_assets(
+                scene_assets=scene_images,
+                scenes=script.scenes,
+                scene_durations=scene_durations,
+                work_dir=job_work_dir / "animated_scenes",
+                dialogue_audio_paths=dialogue_line_paths,
+                hf_token=HF_TOKEN,
+                max_animated_scenes=HF_MAX_ANIMATED_SCENES,
+            )
 
-    # 5. FFmpeg assembly with exact speaker-aligned durations & format-matched BGM mood
-    mp4_path = OUTPUT_DIR / f"{prefix}.mp4"
-    bgm_mood = format_spec.bgm_mood if format_spec is not None else "emotional_piano"
-    build_video(
-        scene_images=scene_images,
-        scene_base_durations=scene_durations,
-        audio_path=audio_path,
-        ass_path=ass_path,
-        output_mp4_path=mp4_path,
-        work_dir=job_work_dir / "render",
-        transition_sec=0.04 if is_multi_voice else 0.25,
-        tail_pad_sec=tail_pad_sec,
-        bgm_mood=bgm_mood,
-    )
+        # 4. Dynamic Montserrat-Black ASS subtitles + format badge & signature accent color
+        ass_path = job_work_dir / "subtitles.ass"
+        episode_number = len(history) + 1
+        sub_kwargs: dict[str, object] = {
+            "cover_title": script.cover_title,
+            "episode_number": episode_number,
+            "total_duration": audio_duration + tail_pad_sec,
+        }
+        if format_spec is not None:
+            sub_kwargs["badge_prefix"] = series_badge_override or format_spec.badge_prefix
+            sub_kwargs["accent_color_bgr"] = format_spec.subtitle_accent_bgr
+        generate_ass_subtitles(word_timings, ass_path, **sub_kwargs)  # type: ignore[arg-type]
+
+        # 5. FFmpeg assembly with exact speaker-aligned durations & format-matched BGM mood
+        bgm_mood = format_spec.bgm_mood if format_spec is not None else "emotional_piano"
+        build_video(
+            scene_images=scene_images,
+            scene_base_durations=scene_durations,
+            audio_path=audio_path,
+            ass_path=ass_path,
+            output_mp4_path=mp4_path,
+            work_dir=job_work_dir / "render",
+            transition_sec=0.04 if is_multi_voice else 0.25,
+            tail_pad_sec=tail_pad_sec,
+            bgm_mood=bgm_mood,
+        )
+
+        cover_title = script.cover_title
+        cover_subtitle = script.cover_subtitle
+        tiktok_description = script.tiktok_description
+        hashtags = list(script.hashtags)
+        story_question = script.story_question
+        episode_recap = script.episode_recap
+        cliffhanger = script.cliffhanger
 
     # 6. QA validation via ffprobe
     qa = check_video(
@@ -463,9 +529,9 @@ def _produce_single_video(
         _write_description_file(
             desc_path,
             topic,
-            script.cover_title,
-            script.tiktok_description,
-            script.hashtags,
+            cover_title,
+            tiktok_description,
+            hashtags,
             audio_duration,
             f"QA ÉCHOUÉ : {'; '.join(qa.errors)}",
             format_name=format_label,
@@ -479,18 +545,18 @@ def _produce_single_video(
         history_path=HISTORY_FILE,
         format_id=format_spec.id if format_spec is not None else "",
     )
-    if is_multi_voice and series_episode_num is not None:
+    if is_series_episode and series_episode_num is not None:
         record_series_episode(
             episode_num=series_episode_num,
             title=topic.title,
-            summary=script.episode_recap or script.cover_subtitle,
-            cliffhanger=script.cliffhanger or script.tiktok_description,
+            summary=episode_recap or cover_subtitle,
+            cliffhanger=cliffhanger or tiktok_description,
             path=SERIES_STATE_FILE,
         )
         logger.info("Continuité série VELOXIA enregistrée : Épisode %d → prochain #%d.", series_episode_num, series_episode_num + 1)
 
     # 7. TikTok Content Posting API v2 (OAuth refresh -> Direct Post -> Inbox Draft fallback)
-    caption = f"{script.tiktok_description}\n{' '.join(script.hashtags)}".strip()
+    caption = f"{tiktok_description}\n{' '.join(hashtags)}".strip()
     if skip_publish:
         pub_status = "Publication ignorée (--skip-publish)"
         logger.info(pub_status)
@@ -506,9 +572,9 @@ def _produce_single_video(
     _write_description_file(
         desc_path,
         topic,
-        script.cover_title,
-        script.tiktok_description,
-        script.hashtags,
+        cover_title,
+        tiktok_description,
+        hashtags,
         qa.duration,
         pub_status,
         format_name=format_label,
@@ -516,18 +582,18 @@ def _produce_single_video(
     _append_github_step_summary(
         video_idx=video_idx,
         topic=topic,
-        cover_title=script.cover_title,
-        description=script.tiktok_description,
-        hashtags=script.hashtags,
+        cover_title=cover_title,
+        description=tiktok_description,
+        hashtags=hashtags,
         duration_sec=qa.duration,
         publish_note=pub_status,
         format_name=format_label,
     )
     send_caption_notification(
         title=topic.title,
-        cover_title=script.cover_title,
-        description=script.tiktok_description,
-        hashtags=script.hashtags,
+        cover_title=cover_title,
+        description=tiktok_description,
+        hashtags=hashtags,
         duration_sec=qa.duration,
         publish_note=pub_status,
     )
@@ -535,13 +601,13 @@ def _produce_single_video(
         try:
             published_name = _publish_story_to_docs(story_path)
             if os.getenv("GITHUB_ACTIONS", "").lower() == "true":
-                _queue_pending_story_push(published_name, script.cover_title, script.story_question)
+                _queue_pending_story_push(published_name, cover_title, story_question)
                 logger.info("Carte Story préparée pour push ntfy HD après git push : %s", published_name)
             else:
                 send_story_image_notification(
                     image_path=story_path,
-                    cover_title=script.cover_title,
-                    story_question=script.story_question,
+                    cover_title=cover_title,
+                    story_question=story_question,
                 )
         except Exception as exc:
             logger.warning("Erreur préparation notification Story (%s).", type(exc).__name__)
