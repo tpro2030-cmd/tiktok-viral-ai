@@ -307,7 +307,7 @@ def _produce_single_video(
 
     # Keep strictly inside the active format window
     if audio_duration < float(profile["expand_trigger_sec"]):
-        script = expand_script_for_duration(
+        expanded_script = expand_script_for_duration(
             script,
             audio_duration,
             video_format=video_format,
@@ -315,17 +315,32 @@ def _produce_single_video(
             format_spec=format_spec,
             series_context=series_context,
         )
+        expanded_audio_path = job_work_dir / "narration_expanded.mp3"
         if is_multi_voice:
-            audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
-                script.scenes,
-                audio_path,
-                job_work_dir / "dialogue",
+            exp_dur, exp_words, exp_scene_durs, exp_line_paths = synthesize_dialogue_voiceover(
+                expanded_script.scenes,
+                expanded_audio_path,
+                job_work_dir / "dialogue_expanded",
             )
         else:
-            audio_duration, word_timings = synthesize_voiceover(
-                script.full_narration,
-                audio_path,
+            exp_dur, exp_words = synthesize_voiceover(
+                expanded_script.full_narration,
+                expanded_audio_path,
                 **tts_kwargs,  # type: ignore[arg-type]
+            )
+            exp_scene_durs, exp_line_paths = None, None
+        if exp_dur > audio_duration:
+            script = expanded_script
+            audio_duration = exp_dur
+            word_timings = exp_words
+            exact_scene_durations = exp_scene_durs
+            dialogue_line_paths = exp_line_paths
+            shutil.move(str(expanded_audio_path), str(audio_path))
+        else:
+            logger.warning(
+                "Extension ignorée (%.2fs <= %.2fs original) : conservation du script initial plus long.",
+                exp_dur,
+                audio_duration,
             )
     elif audio_duration > float(profile["trim_trigger_sec"]):
         script = trim_script_for_duration(

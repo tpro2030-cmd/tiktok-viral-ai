@@ -76,7 +76,7 @@ LAB_FORMAT: str = os.getenv("LAB_FORMAT", "auto").strip().lower() or "auto"
 DURATION_PROFILES: dict[str, dict[str, float | int | str]] = {
     "short": {
         "label": "Histoire courte émotionnelle (34-40 s)",
-        "min_duration_sec": 32.0,
+        "min_duration_sec": 28.0,
         "target_min_duration_sec": 34.0,
         "target_max_duration_sec": 41.0,
         "soft_max_warn_sec": 43.0,

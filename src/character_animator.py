@@ -52,6 +52,16 @@ class ZeroGPUQuotaError(RuntimeError):
     """Raised when a Hugging Face Space rejects a job due to ZeroGPU/rate quota exhaustion."""
 
 
+class SpaceDisabledError(RuntimeError):
+    """Raised when a Space rejects requests structurally (e.g. illegal GPU duration) and should be skipped."""
+
+
+def _is_illegal_duration_error(message: str) -> bool:
+    """Return True if a Space rejects GPU duration limits (so we skip it for the rest of the run)."""
+    low = (message or "").lower()
+    return "illegal duration" in low or "larger than the maximum allowed" in low
+
+
 def _is_quota_error(message: str) -> bool:
     """Return True if an error string indicates ZeroGPU or API quota exhaustion."""
     low = (message or "").lower()
@@ -321,7 +331,7 @@ class PinnedGradioSpace:
         return None
 
     def upload(self, file_path: Path) -> dict[str, Any]:
-        """Upload a local image/audio file to the pinned Space replica."""
+        """Upload a local image/audio file to the pinned Space replica (Gradio 3/4/5/6 compatible)."""
         if not file_path.exists():
             raise FileNotFoundError(f"Fichier introuvable pour upload HF : {file_path}")
         url = f"{self.base}{self.api_prefix}/upload"
@@ -340,9 +350,47 @@ class PinnedGradioSpace:
             raise RuntimeError(f"Réponse upload inattendue de {self.space_id}.")
         return {
             "path": payload[0],
+            "name": payload[0],
             "orig_name": file_path.name,
+            "is_file": True,
             "meta": {"_type": "gradio.FileData"},
         }
+
+    def _call_gradio3_predict(
+        self,
+        resolved_fn: int,
+        data: list[Any],
+        session_hash: str,
+    ) -> list[Any]:
+        """Fallback for Gradio 3.x Spaces where HTTP POST /queue/join returns 404."""
+        payload = {
+            "data": data,
+            "fn_index": resolved_fn,
+            "session_hash": session_hash,
+        }
+        last_status = 0
+        last_body = ""
+        for route in ("/run/predict", "/api/predict"):
+            resp = self.http.post(f"{self.base}{route}", json=payload)
+            last_status = resp.status_code
+            if resp.status_code == 404:
+                last_body = resp.text[:300]
+                continue
+            if resp.status_code == 429:
+                raise ZeroGPUQuotaError(f"{self.space_id} HTTP 429 sur {route}.")
+            if resp.status_code >= 400:
+                body = resp.text[:350]
+                if _is_quota_error(body):
+                    raise ZeroGPUQuotaError(f"{self.space_id} quota atteint : {body}")
+                if _is_illegal_duration_error(body):
+                    raise SpaceDisabledError(f"{self.space_id} durée GPU refusée : {body}")
+                raise RuntimeError(f"{self.space_id} {route} HTTP {resp.status_code} : {body}")
+            parsed = resp.json()
+            out_data = parsed.get("data") if isinstance(parsed, dict) else None
+            if not isinstance(out_data, list):
+                raise RuntimeError(f"{self.space_id} {route} sortie invalide : pas de liste 'data'.")
+            return out_data
+        raise RuntimeError(f"{self.space_id} /run/predict et /api/predict HTTP {last_status} : {last_body}")
 
     def call_endpoint(
         self,
@@ -350,7 +398,7 @@ class PinnedGradioSpace:
         data: list[Any],
         fn_index: int | None = None,
     ) -> list[Any]:
-        """Join Gradio queue and stream SSE completion over the single pinned HTTP/2 client."""
+        """Join Gradio queue and stream SSE completion (with Gradio 3 /run/predict fallback)."""
         resolved_fn = fn_index
         if resolved_fn is None:
             matched = self.find_endpoint([api_name])
@@ -371,12 +419,17 @@ class PinnedGradioSpace:
                 "session_hash": session_hash,
             },
         )
+        if join_resp.status_code == 404:
+            logger.info("HF %s : /queue/join 404 → bascule Gradio 3 /run/predict.", self.space_id)
+            return self._call_gradio3_predict(resolved_fn, data, session_hash)
         if join_resp.status_code == 429:
             raise ZeroGPUQuotaError(f"{self.space_id} HTTP 429 sur /queue/join.")
         if join_resp.status_code >= 400:
             body = join_resp.text[:300]
             if _is_quota_error(body):
                 raise ZeroGPUQuotaError(f"{self.space_id} quota atteint : {body}")
+            if _is_illegal_duration_error(body):
+                raise SpaceDisabledError(f"{self.space_id} durée GPU refusée : {body}")
             raise RuntimeError(f"{self.space_id} /queue/join HTTP {join_resp.status_code} : {body}")
 
         data_url = f"{self.base}{self.api_prefix}/queue/data"
@@ -409,12 +462,16 @@ class PinnedGradioSpace:
                     err_text = str(msg.get("message") or msg.get("output") or msg)
                     if _is_quota_error(err_text):
                         raise ZeroGPUQuotaError(f"{self.space_id} quota épuisé : {err_text[:280]}")
+                    if _is_illegal_duration_error(err_text):
+                        raise SpaceDisabledError(f"{self.space_id} durée GPU refusée : {err_text[:280]}")
                     raise RuntimeError(f"{self.space_id} erreur inattendue : {err_text[:280]}")
                 elif msg_type == "process_completed":
                     if not msg.get("success", False):
                         err_text = str(msg.get("output") or msg.get("title") or msg)[:350]
                         if _is_quota_error(err_text):
                             raise ZeroGPUQuotaError(f"{self.space_id} quota épuisé : {err_text}")
+                        if _is_illegal_duration_error(err_text):
+                            raise SpaceDisabledError(f"{self.space_id} durée GPU refusée : {err_text}")
                         raise RuntimeError(f"{self.space_id} échec génération : {err_text}")
                     output_obj = msg.get("output") or {}
                     out_data = output_obj.get("data")
@@ -739,6 +796,8 @@ def animate_scene_assets(
 
     animated_count = 0
     zerogpu_quota_hit = False
+    disabled_spaces: set[str] = set()
+    has_hf_token = bool((hf_token or "").strip())
 
     for idx, asset_path in enumerate(assets):
         if animated_count >= max_animated_scenes:
@@ -782,11 +841,12 @@ def animate_scene_assets(
         candidates: list[tuple[str, bool]]
         if is_speaking_shot and line_wav is not None:
             candidates = [
-                (SPACE_ECHOMIMIC, True),
                 (SPACE_SADTALKER, False),
                 (SPACE_WAN_I2V, True),
                 (SPACE_LTX23, True),
             ]
+            if has_hf_token:
+                candidates.append((SPACE_ECHOMIMIC, True))
         else:
             candidates = [
                 (SPACE_WAN_I2V, True),
@@ -794,6 +854,8 @@ def animate_scene_assets(
             ]
 
         for space_id, uses_zerogpu in candidates:
+            if space_id in disabled_spaces:
+                continue
             if uses_zerogpu and zerogpu_quota_hit:
                 continue
             try:
@@ -819,6 +881,9 @@ def animate_scene_assets(
                     logger.info("Scène %d/%d animée avec succès (%s) : %s", idx + 1, len(assets), space_id, out_mp4.name)
                     break
                 logger.warning("Scène %d : clip invalide retourné par %s.", idx + 1, space_id)
+            except SpaceDisabledError as exc:
+                disabled_spaces.add(space_id)
+                logger.warning("Space %s désactivé pour ce run (durée GPU refusée) : %s", space_id, exc)
             except ZeroGPUQuotaError as exc:
                 if uses_zerogpu:
                     zerogpu_quota_hit = True
