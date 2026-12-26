@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-26T09:56:33.591994+00:00",
+  "updated_at": "2026-12-26T10:49:11.376795+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261225",
   "account": {
@@ -29,7 +29,7 @@
       "followers": 5,
       "likes_total": 52,
       "video_count": 8,
-      "avg_views": 202.6
+      "avg_views": 203.8
     }
   ],
   "videos": [
@@ -129,11 +129,11 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798228289,
-      "view_count": 173,
+      "view_count": 182,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 173.0,
+      "score": 182.0,
       "engagement_rate": 0.0,
       "category": "Psychologie",
       "format_id": ""
@@ -156,14 +156,23 @@
   ],
   "alerted_milestones": [],
   "format_leaderboard": {
-    "sms_drama_imessage": {
-      "name": "Conversation SMS / iMessage Dramatique",
-      "runs_in_history": 1,
+    "dark_psychology_fast": {
+      "name": "Psychologie Rapide & Captivante (Cinéma HD)",
+      "runs_in_history": 0,
       "tracked_videos": 0,
       "max_views": 0,
       "avg_views": 0.0,
       "best_score": 0.0,
-      "last_tested_idx": 24
+      "last_tested_idx": -1
+    },
+    "sms_drama_imessage": {
+      "name": "Conversation SMS / iMessage Dramatique",
+      "runs_in_history": 2,
+      "tracked_videos": 0,
+      "max_views": 0,
+      "avg_views": 0.0,
+      "best_score": 0.0,
+      "last_tested_idx": 25
     },
     "would_you_rather_5s": {
       "name": "Dilemme Impossible / Tu Préfères (Chrono 5s)",
