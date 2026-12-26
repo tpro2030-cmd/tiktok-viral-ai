@@ -404,7 +404,7 @@ def _produce_single_video(
                     audio_duration,
                 )
         elif audio_duration > float(profile["trim_trigger_sec"]):
-            script = trim_script_for_duration(
+            trimmed_script = trim_script_for_duration(
                 script,
                 audio_duration,
                 video_format=video_format,
@@ -412,17 +412,32 @@ def _produce_single_video(
                 format_spec=format_spec,
                 series_context=series_context,
             )
+            trimmed_audio_path = job_work_dir / "narration_trimmed.mp3"
             if is_multi_voice:
-                audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
-                    script.scenes,
-                    audio_path,
-                    job_work_dir / "dialogue",
+                trim_dur, trim_words, trim_scene_durs, trim_line_paths = synthesize_dialogue_voiceover(
+                    trimmed_script.scenes,
+                    trimmed_audio_path,
+                    job_work_dir / "dialogue_trimmed",
                 )
             else:
-                audio_duration, word_timings = synthesize_voiceover(
-                    script.full_narration,
-                    audio_path,
+                trim_dur, trim_words = synthesize_voiceover(
+                    trimmed_script.full_narration,
+                    trimmed_audio_path,
                     **tts_kwargs,  # type: ignore[arg-type]
+                )
+                trim_scene_durs, trim_line_paths = None, None
+            if trim_dur < audio_duration:
+                script = trimmed_script
+                audio_duration = trim_dur
+                word_timings = trim_words
+                exact_scene_durations = trim_scene_durs
+                dialogue_line_paths = trim_line_paths
+                shutil.move(str(trimmed_audio_path), str(audio_path))
+            else:
+                logger.warning(
+                    "Réduction ignorée (%.2fs >= %.2fs original) : conservation du script initial plus court.",
+                    trim_dur,
+                    audio_duration,
                 )
 
         tail_pad_sec = TAIL_PAD_SEC

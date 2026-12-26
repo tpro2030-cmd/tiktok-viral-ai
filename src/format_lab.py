@@ -68,7 +68,7 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
             "(*« Quand quelqu'un t'humilie en public, ne te défends JAMAIS… »*, "
             "*« 3 secondes de silence suffisent pour faire craquer un menteur… »*, "
             "*« Voici le signe silencieux qu'une personne te jalouse en secret… »*).\n"
-            "- **Scènes 2 à 9 — Rythme accéléré (5 à 7 mots par scène) :** déroule une technique ou vérité "
+            "- **Scènes 2 à 7 — Rythme accéléré (6 à 8 mots par scène) :** déroule une technique ou vérité "
             "psychologique concrète, immédiatement applicable (psychologie noire, contrôle du silence, "
             "langage corporel, forcer le respect, charisme froid, détecter la manipulation).\n"
             "- **Dernière scène — Chute choc + question clivante :** lance un débat rapide "
@@ -86,12 +86,12 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
             "how to command respect psychology body language #shorts",
         ),
         tts_voice="fr-FR-HenriNeural",
-        tts_rate="+15%",
+        tts_rate="+18%",
         tts_pitch="-4Hz",
         bgm_mood="fast_tension",
         subtitle_accent_bgr="&H0000D7FF",
         default_hashtags=("#velox", "#psychologie", "#psychologienoire", "#astuce", "#mental", "#pourtoi"),
-        short_scenes_range=(10, 12),
+        short_scenes_range=(8, 9),
     ),
     FormatSpec(
         id="sms_drama_imessage",
