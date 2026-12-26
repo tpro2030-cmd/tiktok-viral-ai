@@ -2,7 +2,7 @@
   "series_title": "VELOXIA",
   "hashtag": "#veloxia",
   "premise": "Dans la cité sombre de Veloxia, chaque habitant naît avec une anomalie cachée — mais ceux dont le don dérange le Syndicat sont traqués.",
-  "next_episode": 2,
+  "next_episode": 3,
   "characters": {
     "hero": {
       "name": "Kaël",
@@ -27,6 +27,13 @@
       "summary": "Dario piège Kaël attaché à une chaise pour lui voler son pouvoir, mais une intervention extérieure bouleverse tout.",
       "cliffhanger": "Les yeux de Kaël virent au noir total alors qu'une onde destructrice paralyse tout le secteur.",
       "created_at": "2026-12-26T07:40:57.205987+00:00"
+    },
+    {
+      "episode": 2,
+      "title": "Le Marché Interdit aux Néon-Guerriers de Veloxia",
+      "summary": "Kaël achète une fausse relique mais Dario le piège, avant l intervention in extremis de Lyra.",
+      "cliffhanger": "Le sol s effondre et une voix résonne dans sa tête.",
+      "created_at": "2026-12-26T08:27:06.262281+00:00"
     }
   ]
 }
