@@ -27,6 +27,7 @@ from src.config import (
     LAB_FORMAT,
     OUTPUT_DIR,
     PENDING_STORY_FILE,
+    SERIES_STATE_FILE,
     STORIES_DIR,
     TAIL_PAD_SEC,
     TARGET_MIN_DURATION_SEC,
@@ -36,7 +37,12 @@ from src.config import (
     WORK_DIR,
     resolve_video_format,
 )
-from src.format_lab import FormatSpec, choose_format_for_run
+from src.format_lab import (
+    FormatSpec,
+    choose_format_for_run,
+    load_series_state,
+    record_series_episode,
+)
 from src.notifier import (
     send_analytics_digest,
     send_breakout_alert,
@@ -48,7 +54,11 @@ from src.qa_checker import check_video
 from src.scriptwriter import expand_script_for_duration, generate_script, trim_script_for_duration
 from src.subtitle_engine import generate_ass_subtitles
 from src.topic_selector import Topic, load_history, record_topic, select_topics
-from src.tts_engine import allocate_scene_durations, synthesize_voiceover
+from src.tts_engine import (
+    allocate_scene_durations,
+    synthesize_dialogue_voiceover,
+    synthesize_voiceover,
+)
 from src.video_editor import build_video
 from src.visual_engine import generate_cover, generate_scene_images, generate_story_card
 
@@ -207,6 +217,38 @@ def _produce_single_video(
     job_work_dir.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     format_label = format_spec.name if format_spec else str(profile["label"])
+    is_multi_voice = bool(format_spec is not None and getattr(format_spec, "multi_voice", False))
+    series_context = ""
+    series_episode_num: int | None = None
+    series_badge_override = ""
+
+    if is_multi_voice:
+        series_state = load_series_state(SERIES_STATE_FILE)
+        series_title = str(series_state.get("series_title", "VELOXIA")).strip().upper() or "VELOXIA"
+        series_episode_num = int(series_state.get("next_episode", 1))
+        series_badge_override = f"{series_title} EPISODE {series_episode_num}"
+        chars = series_state.get("characters", {}) if isinstance(series_state.get("characters"), dict) else {}
+        char_lines = [
+            f"- `{role}` ({info.get('name', role)}) : {info.get('visual', '')}"
+            for role, info in chars.items()
+            if isinstance(info, dict)
+        ]
+        prev_eps = series_state.get("episodes", []) if isinstance(series_state.get("episodes"), list) else []
+        prev_block = ""
+        if prev_eps:
+            last_ep = prev_eps[-1]
+            prev_block = (
+                f"\nÉPISODE PRÉCÉDENT (#{last_ep.get('episode', series_episode_num - 1)} — {last_ep.get('title', '')}) :\n"
+                f"Résumé : {last_ep.get('summary', '')}\n"
+                f"Cliffhanger à reprendre : {last_ep.get('cliffhanger', '')}\n"
+            )
+        series_context = (
+            f"SÉRIE EN COURS : {series_title} — ÉPISODE {series_episode_num}\n"
+            f"UNIVERS : {series_state.get('premise', '')}\n"
+            f"PERSONNAGES FIXES (réutilise ces descriptions anglaises EXACTES dans les `visual_prompt`) :\n"
+            + "\n".join(char_lines)
+            + prev_block
+        )
 
     logger.info("=" * 72)
     logger.info(
@@ -226,9 +268,10 @@ def _produce_single_video(
         video_format=video_format,
         optimization_block=optimization_block,
         format_spec=format_spec,
+        series_context=series_context,
     )
 
-    # 2. Expressive French TTS matching the active Viral Lab format
+    # 2. Expressive French TTS matching the active Viral Lab format (or multi-voice dialogue!)
     audio_path = job_work_dir / "narration.mp3"
     tts_min = float(profile["tts_min_pacing_sec"])
     tts_max = float(profile["tts_max_pacing_sec"])
@@ -243,11 +286,19 @@ def _produce_single_video(
         tts_kwargs["rate"] = format_spec.tts_rate
         tts_kwargs["pitch"] = format_spec.tts_pitch
 
-    audio_duration, word_timings = synthesize_voiceover(
-        script.full_narration,
-        audio_path,
-        **tts_kwargs,  # type: ignore[arg-type]
-    )
+    exact_scene_durations: list[float] | None = None
+    if is_multi_voice:
+        audio_duration, word_timings, exact_scene_durations = synthesize_dialogue_voiceover(
+            script.scenes,
+            audio_path,
+            job_work_dir / "dialogue",
+        )
+    else:
+        audio_duration, word_timings = synthesize_voiceover(
+            script.full_narration,
+            audio_path,
+            **tts_kwargs,  # type: ignore[arg-type]
+        )
 
     # Keep strictly inside the active format window
     if audio_duration < float(profile["expand_trigger_sec"]):
@@ -257,12 +308,20 @@ def _produce_single_video(
             video_format=video_format,
             optimization_block=optimization_block,
             format_spec=format_spec,
+            series_context=series_context,
         )
-        audio_duration, word_timings = synthesize_voiceover(
-            script.full_narration,
-            audio_path,
-            **tts_kwargs,  # type: ignore[arg-type]
-        )
+        if is_multi_voice:
+            audio_duration, word_timings, exact_scene_durations = synthesize_dialogue_voiceover(
+                script.scenes,
+                audio_path,
+                job_work_dir / "dialogue",
+            )
+        else:
+            audio_duration, word_timings = synthesize_voiceover(
+                script.full_narration,
+                audio_path,
+                **tts_kwargs,  # type: ignore[arg-type]
+            )
     elif audio_duration > float(profile["trim_trigger_sec"]):
         script = trim_script_for_duration(
             script,
@@ -270,12 +329,20 @@ def _produce_single_video(
             video_format=video_format,
             optimization_block=optimization_block,
             format_spec=format_spec,
+            series_context=series_context,
         )
-        audio_duration, word_timings = synthesize_voiceover(
-            script.full_narration,
-            audio_path,
-            **tts_kwargs,  # type: ignore[arg-type]
-        )
+        if is_multi_voice:
+            audio_duration, word_timings, exact_scene_durations = synthesize_dialogue_voiceover(
+                script.scenes,
+                audio_path,
+                job_work_dir / "dialogue",
+            )
+        else:
+            audio_duration, word_timings = synthesize_voiceover(
+                script.full_narration,
+                audio_path,
+                **tts_kwargs,  # type: ignore[arg-type]
+            )
 
     tail_pad_sec = TAIL_PAD_SEC
     target_min_sec = float(profile["target_min_duration_sec"])
@@ -323,12 +390,16 @@ def _produce_single_video(
         "total_duration": audio_duration + tail_pad_sec,
     }
     if format_spec is not None:
-        sub_kwargs["badge_prefix"] = format_spec.badge_prefix
+        sub_kwargs["badge_prefix"] = series_badge_override or format_spec.badge_prefix
         sub_kwargs["accent_color_bgr"] = format_spec.subtitle_accent_bgr
     generate_ass_subtitles(word_timings, ass_path, **sub_kwargs)  # type: ignore[arg-type]
 
-    # 5. FFmpeg assembly with format-matched BGM mood
-    scene_durations = allocate_scene_durations(script.scenes, audio_duration)
+    # 5. FFmpeg assembly with exact speaker-aligned durations & format-matched BGM mood
+    scene_durations = (
+        exact_scene_durations
+        if exact_scene_durations is not None and len(exact_scene_durations) == len(scene_images)
+        else allocate_scene_durations(script.scenes, audio_duration)
+    )
     mp4_path = OUTPUT_DIR / f"{prefix}.mp4"
     bgm_mood = format_spec.bgm_mood if format_spec is not None else "emotional_piano"
     build_video(
@@ -363,13 +434,22 @@ def _produce_single_video(
         )
         return False, mp4_path, f"QA échoué : {'; '.join(qa.errors)}"
 
-    # Persist topic + format_id to history.json only after passing QA
+    # Persist topic + format_id (+ series episode continuity!) only after passing QA
     record_topic(
         topic,
         history=history,
         history_path=HISTORY_FILE,
         format_id=format_spec.id if format_spec is not None else "",
     )
+    if is_multi_voice and series_episode_num is not None:
+        record_series_episode(
+            episode_num=series_episode_num,
+            title=topic.title,
+            summary=script.episode_recap or script.cover_subtitle,
+            cliffhanger=script.cliffhanger or script.tiktok_description,
+            path=SERIES_STATE_FILE,
+        )
+        logger.info("Continuité série VELOXIA enregistrée : Épisode %d → prochain #%d.", series_episode_num, series_episode_num + 1)
 
     # 7. TikTok Content Posting API v2 (OAuth refresh -> Direct Post -> Inbox Draft fallback)
     caption = f"{script.tiktok_description}\n{' '.join(script.hashtags)}".strip()

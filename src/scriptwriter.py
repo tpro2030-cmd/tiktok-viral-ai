@@ -33,6 +33,7 @@ class Scene:
     visual_prompt: str
     wikimedia_query: str
     stock_video_query: str = ""
+    speaker: str = "narrator"
 
 
 @dataclass
@@ -50,6 +51,8 @@ class VideoScript:
     story_option_a: str = ""
     story_option_b: str = ""
     character_bible: str = ""
+    episode_recap: str = ""
+    cliffhanger: str = ""
 
 
 def _strip_json_fences(raw_text: str) -> str:
@@ -162,6 +165,17 @@ def _ensure_prompt_style(
     return cleaned
 
 
+def _normalize_speaker(raw: str) -> str:
+    val = (raw or "").strip().lower()
+    if val in ("hero", "kael", "kaël", "protagonist", "main"):
+        return "hero"
+    if val in ("villain", "dario", "boss", "antagonist", "enemy"):
+        return "villain"
+    if val in ("ally", "lyra", "heroine", "female", "sidekick"):
+        return "ally"
+    return "narrator"
+
+
 def _parse_script_payload(
     payload: dict,
     topic: Topic,
@@ -204,6 +218,7 @@ def _parse_script_payload(
             visual_prompt = f"Cinematic scene illustrating {topic.title}, {style_suffix}"
         wiki_query = str(item.get("wikimedia_query", "") or topic.title).strip()
         stock_query = str(item.get("stock_video_query", "") or wiki_query).strip()
+        speaker = _normalize_speaker(str(item.get("speaker", "")))
         if not narration:
             continue
         scenes.append(
@@ -213,6 +228,7 @@ def _parse_script_payload(
                 visual_prompt=visual_prompt,
                 wikimedia_query=wiki_query,
                 stock_video_query=stock_query,
+                speaker=speaker,
             )
         )
 
@@ -249,6 +265,9 @@ def _parse_script_payload(
     if not story_option_b:
         story_option_b = "PAS DU TOUT"
 
+    episode_recap = _clean_narration(str(payload.get("episode_recap", "") or "")).strip()[:220]
+    cliffhanger = _clean_narration(str(payload.get("cliffhanger", "") or "")).strip()[:180]
+
     return VideoScript(
         topic=topic,
         cover_title=cover_title,
@@ -261,6 +280,8 @@ def _parse_script_payload(
         story_option_a=story_option_a,
         story_option_b=story_option_b,
         character_bible=character_bible,
+        episode_recap=episode_recap,
+        cliffhanger=cliffhanger,
     )
 
 
@@ -300,6 +321,7 @@ def _build_base_prompt(
     video_format: str = "long",
     optimization_block: str = "",
     format_spec: object = None,
+    series_context: str = "",
 ) -> str:
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     words_label = target_words or f"{profile['min_words']} à {profile['max_words']}"
@@ -312,8 +334,10 @@ def _build_base_prompt(
         max_sc = int(profile["max_scenes"])
     format_tag = "format court ultra-nerveux" if video_format == "short" else "format monétisable TikTok > 1 minute"
     opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
+    series_section = f"\n{series_context.strip()}\n" if series_context.strip() else ""
 
     if format_spec is not None:
+        is_multi = bool(getattr(format_spec, "multi_voice", False))
         style_suffix = str(format_spec.visual_style_suffix)
         style_ban = (
             "INTERDICTION du style dessin, cartoon, anime ou peinture."
@@ -321,6 +345,18 @@ def _build_base_prompt(
             else f"Respecte STRICTEMENT le style visuel du format (`{format_spec.name}`) : ne retombe PAS en photo réaliste classique."
         )
         tags_example = ", ".join(f'"{t}"' for t in format_spec.default_hashtags[:3])
+        speaker_rule = (
+            '   - `speaker` : OBLIGATOIRE, qui parle exactement sur ce plan : `"hero"`, `"villain"`, `"ally"`, ou `"narrator"`. Alterne au moins 2 personnages différents pour un vrai dialogue !\n'
+            if is_multi
+            else ""
+        )
+        speaker_json = '      "speaker": "hero",\n' if is_multi else ""
+        episode_json = (
+            '  "episode_recap": "Résumé en 1 phrase de ce qui s est passé dans cet épisode",\n'
+            '  "cliffhanger": "La phrase finale de suspense pour l épisode suivant",\n'
+            if is_multi
+            else ""
+        )
         return f"""Tu es le scénariste créatif du **Velox Viral Lab** (chaîne TikTok « {CHANNEL_NAME} »).
 FORMAT ACTUEL : **{format_spec.name}** ({format_spec.category}).
 Objectif : créer une vidéo **captivante, originale et ultra-partageable** dès la 1re seconde !
@@ -330,7 +366,7 @@ SUJET : {topic.title}
 ACCROCHE / ANGLE : {topic.angle}
 CONCEPT & DÉTAILS :
 {topic.context_facts}
-{opt_section}
+{series_section}{opt_section}
 {expand_note}
 
 RÈGLES DU FORMAT ({format_spec.name}) :
@@ -342,7 +378,7 @@ EXIGENCES TECHNIQUES STRICTES :
 2. Découpage en **{min_sc} à {max_sc} scènes** dynamiques ({profile['sec_per_scene']} secondes par plan).
 3. **`character_bible` (cohérence visuelle) :** {format_spec.character_guidance}
 4. Pour chaque scène :
-   - `narration` : texte EXACT lu par la voix off en français ({profile['words_per_scene']} mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji.
+{speaker_rule}   - `narration` : texte EXACT lu par la voix off en français ({profile['words_per_scene']} mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji, ne mets PAS le nom du personnage devant la réplique.
    - `visual_prompt` : prompt visuel en ANGLAIS ultra-détaillé, synchronisé avec la phrase, incluant exactement : `{style_suffix}`. {style_ban}
    - `wikimedia_query` : 2 à 4 mots-clés en anglais.
    - `stock_video_query` : 2 à 3 mots-clés simples en ANGLAIS pour recherche vidéo verticale HD.
@@ -361,9 +397,9 @@ Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
   "character_bible": "...",
   "cover_title": "...",
   "cover_subtitle": "...",
-  "scenes": [
+{episode_json}  "scenes": [
     {{
-      "narration": "...",
+{speaker_json}      "narration": "...",
       "visual_prompt": "...",
       "wikimedia_query": "...",
       "stock_video_query": "..."
@@ -474,6 +510,7 @@ def generate_script(
     video_format: str = "long",
     optimization_block: str = "",
     format_spec: object = None,
+    series_context: str = "",
 ) -> VideoScript:
     """Generate a punchy French TikTok script calibrated for 'short' or 'long' and the active Viral Lab format."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -495,6 +532,7 @@ def generate_script(
             video_format=video_format,
             optimization_block=optimization_block,
             format_spec=format_spec,
+            series_context=series_context,
         ),
         topic,
         max_scenes=max_sc,
@@ -519,6 +557,7 @@ def generate_script(
                 video_format=video_format,
                 optimization_block=optimization_block,
                 format_spec=format_spec,
+                series_context=series_context,
             ),
             topic,
             temperature=0.75,
@@ -546,6 +585,7 @@ def expand_script_for_duration(
     video_format: str = "long",
     optimization_block: str = "",
     format_spec: object = None,
+    series_context: str = "",
 ) -> VideoScript:
     """Expand script if synthesized voice-over falls below the active profile floor."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -578,6 +618,7 @@ def expand_script_for_duration(
             video_format=video_format,
             optimization_block=optimization_block,
             format_spec=format_spec,
+            series_context=series_context,
         ),
         script.topic,
         temperature=0.75,
@@ -595,6 +636,7 @@ def trim_script_for_duration(
     video_format: str = "long",
     optimization_block: str = "",
     format_spec: object = None,
+    series_context: str = "",
 ) -> VideoScript:
     """Tighten script slightly if synthesized voice-over exceeds the active profile ceiling."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -627,6 +669,7 @@ def trim_script_for_duration(
             video_format=video_format,
             optimization_block=optimization_block,
             format_spec=format_spec,
+            series_context=series_context,
         ),
         script.topic,
         temperature=0.7,

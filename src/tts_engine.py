@@ -280,3 +280,104 @@ def allocate_scene_durations(
     diff = round(total_duration - sum(durations), 4)
     durations[-1] = round(durations[-1] + diff, 4)
     return durations
+
+
+SPEAKER_VOICES: dict[str, tuple[str, str, str]] = {
+    "hero": ("fr-FR-RemyMultilingualNeural", "+1%", "-1Hz"),
+    "villain": ("fr-FR-HenriNeural", "+3%", "-8Hz"),
+    "ally": ("fr-FR-VivienneMultilingualNeural", "+2%", "+1Hz"),
+    "narrator": ("fr-FR-RemyMultilingualNeural", "+0%", "-3Hz"),
+}
+
+
+def synthesize_dialogue_voiceover(
+    scenes: Sequence[Scene],
+    output_path: Path,
+    work_dir: Path,
+    pause_sec: float = 0.18,
+) -> tuple[float, list[WordTiming], list[float]]:
+    """Synthesize each scene with its character's voice, concat via FFmpeg, and return exact timings."""
+    if not scenes:
+        raise ValueError("Aucune scène fournie pour la synthèse de dialogue.")
+    work_dir.mkdir(parents=True, exist_ok=True)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    line_paths: list[Path] = []
+    line_durations: list[float] = []
+    combined_timings: list[WordTiming] = []
+    scene_durations: list[float] = []
+    cursor = 0.0
+
+    for idx, scene in enumerate(scenes):
+        role = str(getattr(scene, "speaker", "narrator") or "narrator").strip().lower()
+        voice, rate, pitch = SPEAKER_VOICES.get(role, SPEAKER_VOICES["narrator"])
+        line_mp3 = work_dir / f"line_{idx + 1:02d}_{role}.mp3"
+        logger.info("Dialogue scène %d/%d [%s → %s, pitch=%s]", idx + 1, len(scenes), role, voice, pitch)
+        dur, words = synthesize_voiceover(
+            text=scene.narration,
+            output_path=line_mp3,
+            voice=voice,
+            fallback_voice="fr-FR-HenriNeural",
+            rate=rate,
+            pitch=pitch,
+            max_retries=2,
+            min_pacing_sec=0.0,
+            max_pacing_sec=999.0,
+            target_pacing_sec=5.0,
+        )
+        line_paths.append(line_mp3)
+        line_durations.append(dur)
+        for wt in words:
+            combined_timings.append(
+                WordTiming(
+                    text=wt.text,
+                    start=round(wt.start + cursor, 4),
+                    end=round(wt.end + cursor, 4),
+                )
+            )
+        gap = pause_sec if idx < len(scenes) - 1 else 0.0
+        scene_durations.append(round(dur + gap, 4))
+        cursor += dur + gap
+
+    # Concatenate all character lines with crisp dramatic pauses via FFmpeg filter_complex
+    cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+    for lp in line_paths:
+        cmd.extend(["-i", str(lp)])
+
+    filter_parts: list[str] = []
+    concat_labels: list[str] = []
+    for idx in range(len(line_paths)):
+        a_label = f"[a{idx}]"
+        filter_parts.append(f"[{idx}:a]aresample=24000,aformat=sample_fmts=fltp:channel_layouts=mono{a_label}")
+        concat_labels.append(a_label)
+        if idx < len(line_paths) - 1 and pause_sec > 0:
+            s_label = f"[s{idx}]"
+            filter_parts.append(f"anullsrc=r=24000:cl=mono,atrim=duration={pause_sec:.3f}{s_label}")
+            concat_labels.append(s_label)
+
+    filter_parts.append(f"{''.join(concat_labels)}concat=n={len(concat_labels)}:v=0:a=1[outa]")
+    cmd.extend(
+        [
+            "-filter_complex",
+            ";".join(filter_parts),
+            "-map",
+            "[outa]",
+            "-c:a",
+            "libmp3lame",
+            "-q:a",
+            "2",
+            str(output_path),
+        ]
+    )
+    subprocess.run(cmd, check=True, capture_output=True, text=True)
+
+    actual_total = get_media_duration(output_path)
+    drift = round(actual_total - sum(scene_durations), 4)
+    scene_durations[-1] = max(0.5, round(scene_durations[-1] + drift, 4))
+    logger.info(
+        "Dialogue multi-voix assemblé : %.2f s | %d scènes | %d mots synchronisés",
+        actual_total,
+        len(scenes),
+        len(combined_timings),
+    )
+    return actual_total, combined_timings, scene_durations

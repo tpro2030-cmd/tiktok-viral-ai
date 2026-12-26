@@ -1,0 +1,24 @@
+{
+  "series_title": "VELOXIA",
+  "hashtag": "#veloxia",
+  "premise": "Dans la cité sombre de Veloxia, chaque habitant naît avec une anomalie cachée — mais ceux dont le don dérange le Syndicat sont traqués.",
+  "next_episode": 1,
+  "characters": {
+    "hero": {
+      "name": "Kaël",
+      "voice_role": "hero",
+      "visual": "pale 19-year-old boy with messy jet-black hair and a distinct silver-white front streak, dark tired eyes, subtle freckles, worn charcoal t-shirt, slight scars on knuckles"
+    },
+    "villain": {
+      "name": "Dario",
+      "voice_role": "villain",
+      "visual": "imposing 45-year-old syndicate boss with slicked-back dark graying hair, trimmed gray goatee, amber-tinted aviator sunglasses, burgundy leather jacket over black shirt, gold chain, arrogant wide grin"
+    },
+    "ally": {
+      "name": "Lyra",
+      "voice_role": "ally",
+      "visual": "sharp 22-year-old woman with short dark-teal bob hair, subtle cheek scar, dark tactical trench coat, intense glowing amber eyes"
+    }
+  },
+  "episodes": []
+}

@@ -21,6 +21,7 @@ BASE_DIR: Path = Path(__file__).resolve().parent.parent
 DATA_DIR: Path = BASE_DIR / "data"
 HISTORY_FILE: Path = DATA_DIR / "history.json"
 ANALYTICS_FILE: Path = DATA_DIR / "analytics.json"
+SERIES_STATE_FILE: Path = DATA_DIR / "series_state.json"
 ASSETS_DIR: Path = BASE_DIR / "assets"
 FONTS_DIR: Path = ASSETS_DIR / "fonts"
 OUTPUT_DIR: Path = BASE_DIR / "output"

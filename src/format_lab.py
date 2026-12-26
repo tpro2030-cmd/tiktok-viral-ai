@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Sequence
+
+from src.config import SERIES_STATE_FILE
 
 PROMISING_VIEW_THRESHOLD: int = 500
 BREAKOUT_VIEW_THRESHOLD: int = 1000
@@ -31,6 +36,7 @@ class FormatSpec:
     subtitle_accent_bgr: str  # ASS BGR hex color code (&H00BBGGRR)
     default_hashtags: tuple[str, ...]
     short_scenes_range: tuple[int, int] = (8, 9)
+    multi_voice: bool = False
 
 
 VIRAL_FORMATS: tuple[FormatSpec, ...] = (
@@ -73,6 +79,49 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         bgm_mood="upbeat",
         subtitle_accent_bgr="&H0000FFAA",  # Bright lime-mint green (BGR)
         default_hashtags=("#velox", "#fruitsparlants", "#animation3d", "#sante", "#astuce", "#pourtoi"),
+        short_scenes_range=(8, 9),
+    ),
+    FormatSpec(
+        id="arcane_series_dialogue",
+        name="Mini-Série 3D Style Arcane (Dialogue Multi-Voix)",
+        category="Série 3D Arcane",
+        badge_prefix="VELOXIA EPISODE",
+        prefer_stock_video=False,
+        forbid_illustration=False,
+        multi_voice=True,
+        visual_style_suffix=(
+            "stylized 3D painted animation film still, Arcane Fortiche and Spider-Verse art style, "
+            "expressive gritty painterly skin textures, dramatic moody teal and warm amber cinematic rim lighting, "
+            "shallow depth of field, vertical 9:16 composition, no text, no watermark"
+        ),
+        character_guidance=(
+            "Réutilise MOT POUR MOT les descriptions anglaises fixes de Kaël (`hero`), Dario (`villain`) "
+            "et Lyra (`ally`) issues de la bible de série dans chaque `visual_prompt` selon qui apparaît à l'écran "
+            "(gros plan tendu, face-à-face, regard noir, rire arrogant)."
+        ),
+        story_rules=(
+            "- **Dialogue cinématographique tendu multi-personnages** (façon série virale 3D *Arcane* / *RayFruits*) !\n"
+            "- **Chaque scène DOIT préciser `speaker`** parmi `hero` (Kaël), `villain` (Dario), `ally` (Lyra) ou `narrator`.\n"
+            "- **Répliques ultra-naturelles, courtes, cinglantes ou sarcastiques** (pauses `...`, rires secs `ha ha`, tension dramatique — ex: *« J'ai jamais ressenti la moindre douleur de ma vie… ha ha ha »*).\n"
+            "- **0–2 s (Scène 1)** : balance direct une réplique choc en pleine confrontation !\n"
+            "- **Dernière scène** : **CLIFFHANGER BRUTAL** + CTA série (*« Commente SUITE pour l'épisode suivant et abonne-toi à Velox ! »*)."
+        ),
+        topic_prompt_rules=(
+            "Propose 6 idées d'**épisodes de mini-série sombre style Arcane** dans la cité de Veloxia "
+            "(confrontations entre Kaël le jeune rebelle au don mystérieux, Dario le boss arrogant du Syndicat, "
+            "et Lyra l'alliée mystérieuse) : interrogatoire glacé, marché interdit, trahison, révélation d'un pouvoir "
+            "caché, test mortel, fuite sous néons. Chaque épisode doit finir sur un **cliffhanger addictif**."
+        ),
+        youtube_queries=(
+            "arcane style 3d animation story twist #shorts",
+            "animated dystopian series episode cliffhanger #shorts",
+        ),
+        tts_voice="fr-FR-RemyMultilingualNeural",
+        tts_rate="+1%",
+        tts_pitch="-1Hz",
+        bgm_mood="suspense",
+        subtitle_accent_bgr="&H0000D7FF",  # Gold (BGR)
+        default_hashtags=("#velox", "#veloxia", "#animation", "#arcane", "#serie", "#pourtoi"),
         short_scenes_range=(8, 9),
     ),
     FormatSpec(
@@ -497,3 +546,79 @@ def choose_format_for_run(
         "max_views_overall": max_views_overall,
         "leaderboard": leaderboard,
     }
+
+
+def _default_series_state() -> dict[str, Any]:
+    return {
+        "series_title": "VELOXIA",
+        "hashtag": "#veloxia",
+        "premise": "Dans la cité sombre de Veloxia, chaque habitant naît avec une anomalie cachée — mais ceux dont le don dérange le Syndicat sont traqués.",
+        "next_episode": 1,
+        "characters": {
+            "hero": {
+                "name": "Kaël",
+                "voice_role": "hero",
+                "visual": "pale 19-year-old boy with messy jet-black hair and a distinct silver-white front streak, dark tired eyes, subtle freckles, worn charcoal t-shirt, slight scars on knuckles",
+            },
+            "villain": {
+                "name": "Dario",
+                "voice_role": "villain",
+                "visual": "imposing 45-year-old syndicate boss with slicked-back dark graying hair, trimmed gray goatee, amber-tinted aviator sunglasses, burgundy leather jacket over black shirt, gold chain, arrogant wide grin",
+            },
+            "ally": {
+                "name": "Lyra",
+                "voice_role": "ally",
+                "visual": "sharp 22-year-old woman with short dark-teal bob hair, subtle cheek scar, dark tactical trench coat, intense glowing amber eyes",
+            },
+        },
+        "episodes": [],
+    }
+
+
+def load_series_state(path: Path = SERIES_STATE_FILE) -> dict[str, Any]:
+    """Load persistent VELOXIA series state (characters + episode continuity)."""
+    if not path.exists():
+        return _default_series_state()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            base = _default_series_state()
+            base.update(raw)
+            if not isinstance(base.get("characters"), dict):
+                base["characters"] = _default_series_state()["characters"]
+            if not isinstance(base.get("episodes"), list):
+                base["episodes"] = []
+            try:
+                base["next_episode"] = max(1, int(base.get("next_episode") or 1))
+            except (TypeError, ValueError):
+                base["next_episode"] = len(base["episodes"]) + 1
+            return base
+    except (json.JSONDecodeError, OSError):
+        pass
+    return _default_series_state()
+
+
+def record_series_episode(
+    episode_num: int,
+    title: str,
+    summary: str,
+    cliffhanger: str,
+    path: Path = SERIES_STATE_FILE,
+) -> dict[str, Any]:
+    """Append a completed series episode and advance next_episode counter."""
+    state = load_series_state(path)
+    episodes = list(state.get("episodes") or [])
+    episodes.append(
+        {
+            "episode": int(episode_num),
+            "title": str(title or "").strip(),
+            "summary": str(summary or "").strip(),
+            "cliffhanger": str(cliffhanger or "").strip(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    state["episodes"] = episodes[-30:]
+    state["next_episode"] = max(int(state.get("next_episode", 1)), int(episode_num) + 1)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return state

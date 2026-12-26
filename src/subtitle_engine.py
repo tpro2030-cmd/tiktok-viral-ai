@@ -147,7 +147,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # Frame-0 clickable thumbnail card (0.00s -> 1.90s, NO fade-in so Frame 0 is 100% opaque!)
     clean_title = cover_title.strip()
     prefix = (badge_prefix or f"HISTOIRE {CHANNEL_NAME.upper()}").strip().upper()
-    if "PARTIE" in prefix:
+    if "PARTIE" in prefix or "EPISODE" in prefix:
         badge_text = prefix
     elif episode_number is not None and episode_number > 0:
         badge_text = f"{prefix} #{episode_number}"
