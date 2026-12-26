@@ -109,6 +109,7 @@ jobs:
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           TIKTOK_PRIVACY_LEVEL: ${{ github.event.inputs.tiktok_privacy_level || vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
           VIDEO_COUNT: ${{ github.event.inputs.video_count || '1' }}
           VIDEO_FORMAT: ${{ github.event.inputs.video_format || vars.VIDEO_FORMAT || 'auto' }}

@@ -295,8 +295,8 @@ def synthesize_dialogue_voiceover(
     output_path: Path,
     work_dir: Path,
     pause_sec: float = 0.18,
-) -> tuple[float, list[WordTiming], list[float]]:
-    """Synthesize each scene with its character's voice, concat via FFmpeg, and return exact timings."""
+) -> tuple[float, list[WordTiming], list[float], list[Path]]:
+    """Synthesize each scene with its character's voice, concat via FFmpeg, and return exact timings + line MP3s."""
     if not scenes:
         raise ValueError("Aucune scène fournie pour la synthèse de dialogue.")
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -380,4 +380,4 @@ def synthesize_dialogue_voiceover(
         len(scenes),
         len(combined_timings),
     )
-    return actual_total, combined_timings, scene_durations
+    return actual_total, combined_timings, scene_durations, line_paths

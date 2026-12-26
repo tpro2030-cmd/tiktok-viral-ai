@@ -258,38 +258,94 @@ def build_final_filter_parts(
     return parts
 
 
-def _render_scene_clip(asset_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
-    """Render one 1080x1920 30fps H.264 clip from either a real MP4 video or a 1080x2120 image."""
-    if asset_path.suffix.lower() == ".mp4":
-        vf = (
+def _probe_video_meta(path: Path) -> tuple[int, int, float]:
+    """Return (width, height, duration_sec) for a video clip via ffprobe."""
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height:format=duration",
+        "-of",
+        "json",
+        str(path),
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        meta = json.loads(res.stdout)
+        streams = meta.get("streams") or []
+        if not streams:
+            return TARGET_WIDTH, TARGET_HEIGHT, 0.0
+        w = int(streams[0].get("width", TARGET_WIDTH) or TARGET_WIDTH)
+        h = int(streams[0].get("height", TARGET_HEIGHT) or TARGET_HEIGHT)
+        dur = float((meta.get("format") or {}).get("duration", 0.0) or 0.0)
+        return w, h, dur
+    except Exception:
+        return TARGET_WIDTH, TARGET_HEIGHT, 0.0
+
+
+def build_video_clip_filter(src_w: int, src_h: int, is_animated: bool) -> str:
+    """Build FFmpeg video filter for animated talking-character clips or stock B-roll."""
+    if is_animated and src_w > 0 and src_h > 0:
+        ratio = src_w / float(src_h)
+        if 0.80 <= ratio <= 1.25:
+            # Square/near-square lip-sync output (e.g. EchoMimic 512x512): blurred 9:16 backdrop
+            return (
+                f"split[bg][fg];"
+                f"[bg]scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,"
+                f"crop={TARGET_WIDTH}:{TARGET_HEIGHT},boxblur=28:6,eq=brightness=-0.18[b];"
+                f"[fg]scale={TARGET_WIDTH}:{TARGET_WIDTH}:force_original_aspect_ratio=decrease[f];"
+                f"[b][f]overlay=(W-w)/2:(H-h)/2-60,"
+                f"tpad=stop_mode=clone:stop_duration=3.0,"
+                f"setsar=1,fps={TARGET_FPS},format=yuv420p"
+            )
+        return (
             f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,"
             f"crop={TARGET_WIDTH}:{TARGET_HEIGHT},"
+            f"tpad=stop_mode=clone:stop_duration=3.0,"
             f"setsar=1,fps={TARGET_FPS},format=yuv420p"
         )
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-stream_loop",
-            "-1",
-            "-i",
-            str(asset_path),
-            "-vf",
-            vf,
-            "-t",
-            f"{duration_sec:.4f}",
-            "-r",
-            str(TARGET_FPS),
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "18",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            str(output_clip),
-        ]
+    return (
+        f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,"
+        f"crop={TARGET_WIDTH}:{TARGET_HEIGHT},"
+        f"setsar=1,fps={TARGET_FPS},format=yuv420p"
+    )
+
+
+def _render_scene_clip(asset_path: Path, duration_sec: float, pattern_idx: int, output_clip: Path) -> Path:
+    """Render one 1080x1920 30fps H.264 clip from an animated MP4, stock B-roll MP4, or 1080x2120 image."""
+    if asset_path.suffix.lower() == ".mp4":
+        is_animated = asset_path.stem.endswith("_anim")
+        src_w, src_h, _ = _probe_video_meta(asset_path)
+        vf = build_video_clip_filter(src_w, src_h, is_animated=is_animated)
+        cmd = ["ffmpeg", "-y"]
+        # Never loop lip-sync animated clips so speech never resets to frame 0 during pauses/xfades
+        if not is_animated:
+            cmd.extend(["-stream_loop", "-1"])
+        cmd.extend(
+            [
+                "-i",
+                str(asset_path),
+                "-vf",
+                vf,
+                "-t",
+                f"{duration_sec:.4f}",
+                "-r",
+                str(TARGET_FPS),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-an",
+                str(output_clip),
+            ]
+        )
     else:
         frames = max(2, int(round(duration_sec * TARGET_FPS)))
         vf = build_scene_filter(frames, pattern_idx)

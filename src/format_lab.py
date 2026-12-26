@@ -37,6 +37,7 @@ class FormatSpec:
     default_hashtags: tuple[str, ...]
     short_scenes_range: tuple[int, int] = (8, 9)
     multi_voice: bool = False
+    animate_characters: bool = False
 
 
 VIRAL_FORMATS: tuple[FormatSpec, ...] = (
@@ -79,7 +80,8 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         bgm_mood="upbeat",
         subtitle_accent_bgr="&H0000FFAA",  # Bright lime-mint green (BGR)
         default_hashtags=("#velox", "#fruitsparlants", "#animation3d", "#sante", "#astuce", "#pourtoi"),
-        short_scenes_range=(8, 9),
+        short_scenes_range=(6, 7),
+        animate_characters=True,
     ),
     FormatSpec(
         id="arcane_series_dialogue",
@@ -89,6 +91,7 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         prefer_stock_video=False,
         forbid_illustration=False,
         multi_voice=True,
+        animate_characters=True,
         visual_style_suffix=(
             "stylized 3D painted animation film still, Arcane Fortiche and Spider-Verse art style, "
             "expressive gritty painterly skin textures, dramatic moody teal and warm amber cinematic rim lighting, "
@@ -96,8 +99,10 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         ),
         character_guidance=(
             "Réutilise MOT POUR MOT les descriptions anglaises fixes de Kaël (`hero`), Dario (`villain`) "
-            "et Lyra (`ally`) issues de la bible de série dans chaque `visual_prompt` selon qui apparaît à l'écran "
-            "(gros plan tendu, face-à-face, regard noir, rire arrogant)."
+            "et Lyra (`ally`) issues de la bible de série dans chaque `visual_prompt` selon qui apparaît à l'écran. "
+            "TRÈS IMPORTANT POUR LE LIP-SYNC : pour chaque plan où un personnage (`hero`, `villain`, `ally`) parle, "
+            "cadre-le en **medium close-up portrait facing forward or 3/4 view with clear unobstructed eyes and mouth, "
+            "well-lit face, centered head** (évite les plans de dos, profils complets ou visages masqués)."
         ),
         story_rules=(
             "- **Dialogue cinématographique tendu multi-personnages** (façon série virale 3D *Arcane* / *RayFruits*) !\n"
@@ -122,7 +127,7 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         bgm_mood="suspense",
         subtitle_accent_bgr="&H0000D7FF",  # Gold (BGR)
         default_hashtags=("#velox", "#veloxia", "#animation", "#arcane", "#serie", "#pourtoi"),
-        short_scenes_range=(8, 9),
+        short_scenes_range=(6, 7),
     ),
     FormatSpec(
         id="anime_story",
@@ -131,6 +136,7 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         badge_prefix="ANIME VELOX",
         prefer_stock_video=False,
         forbid_illustration=False,
+        animate_characters=True,
         visual_style_suffix=(
             "cinematic Japanese anime film still, Makoto Shinkai and MAPPA style, "
             "expressive anime character, dramatic twilight sky lighting, glowing reflections, "
@@ -171,6 +177,7 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         badge_prefix="FABLE 3D",
         prefer_stock_video=False,
         forbid_illustration=False,
+        animate_characters=True,
         visual_style_suffix=(
             "heartwarming 3D Pixar Disney animated movie still, expressive stylized 3D character, "
             "warm golden hour cinematic lighting, rich textures, emotional depth of field, "

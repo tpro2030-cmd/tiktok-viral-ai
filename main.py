@@ -18,11 +18,15 @@ from src.analytics_engine import (
     save_analytics,
     sync_tiktok_analytics,
 )
+from src.character_animator import animate_scene_assets
 from src.config import (
     ANALYTICS_FILE,
     CHANNEL_NAME,
     DURATION_PROFILES,
+    ENABLE_CHARACTER_ANIMATION,
     GEMINI_API_KEY,
+    HF_MAX_ANIMATED_SCENES,
+    HF_TOKEN,
     HISTORY_FILE,
     LAB_FORMAT,
     OUTPUT_DIR,
@@ -287,8 +291,9 @@ def _produce_single_video(
         tts_kwargs["pitch"] = format_spec.tts_pitch
 
     exact_scene_durations: list[float] | None = None
+    dialogue_line_paths: list[Path] | None = None
     if is_multi_voice:
-        audio_duration, word_timings, exact_scene_durations = synthesize_dialogue_voiceover(
+        audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
             script.scenes,
             audio_path,
             job_work_dir / "dialogue",
@@ -311,7 +316,7 @@ def _produce_single_video(
             series_context=series_context,
         )
         if is_multi_voice:
-            audio_duration, word_timings, exact_scene_durations = synthesize_dialogue_voiceover(
+            audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
                 script.scenes,
                 audio_path,
                 job_work_dir / "dialogue",
@@ -332,7 +337,7 @@ def _produce_single_video(
             series_context=series_context,
         )
         if is_multi_voice:
-            audio_duration, word_timings, exact_scene_durations = synthesize_dialogue_voiceover(
+            audio_duration, word_timings, exact_scene_durations, dialogue_line_paths = synthesize_dialogue_voiceover(
                 script.scenes,
                 audio_path,
                 job_work_dir / "dialogue",
@@ -381,6 +386,28 @@ def _produce_single_video(
     except Exception as exc:
         logger.warning("Impossible de générer la carte Story (%s).", type(exc).__name__)
 
+    scene_durations = (
+        exact_scene_durations
+        if exact_scene_durations is not None and len(exact_scene_durations) == len(scene_images)
+        else allocate_scene_durations(script.scenes, audio_duration)
+    )
+
+    # 3b. Free Hugging Face ZeroGPU talking-character animation / lip-sync (falls back to clean PNGs)
+    if (
+        ENABLE_CHARACTER_ANIMATION
+        and format_spec is not None
+        and getattr(format_spec, "animate_characters", False)
+    ):
+        scene_images = animate_scene_assets(
+            scene_assets=scene_images,
+            scenes=script.scenes,
+            scene_durations=scene_durations,
+            work_dir=job_work_dir / "animated_scenes",
+            dialogue_audio_paths=dialogue_line_paths,
+            hf_token=HF_TOKEN,
+            max_animated_scenes=HF_MAX_ANIMATED_SCENES,
+        )
+
     # 4. Dynamic Montserrat-Black ASS subtitles + format badge & signature accent color
     ass_path = job_work_dir / "subtitles.ass"
     episode_number = len(history) + 1
@@ -395,11 +422,6 @@ def _produce_single_video(
     generate_ass_subtitles(word_timings, ass_path, **sub_kwargs)  # type: ignore[arg-type]
 
     # 5. FFmpeg assembly with exact speaker-aligned durations & format-matched BGM mood
-    scene_durations = (
-        exact_scene_durations
-        if exact_scene_durations is not None and len(exact_scene_durations) == len(scene_images)
-        else allocate_scene_durations(script.scenes, audio_duration)
-    )
     mp4_path = OUTPUT_DIR / f"{prefix}.mp4"
     bgm_mood = format_spec.bgm_mood if format_spec is not None else "emotional_piano"
     build_video(

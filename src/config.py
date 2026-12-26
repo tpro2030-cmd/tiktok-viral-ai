@@ -45,6 +45,14 @@ TIKTOK_PRIVACY_LEVEL: str = os.getenv("TIKTOK_PRIVACY_LEVEL", "SELF_ONLY").strip
 GH_SECRETS_TOKEN: str = os.getenv("GH_SECRETS_TOKEN", "").strip()
 NTFY_TOPIC: str = os.getenv("NTFY_TOPIC", "").strip()
 NTFY_SERVER: str = os.getenv("NTFY_SERVER", "https://ntfy.sh").strip().rstrip("/") or "https://ntfy.sh"
+HF_TOKEN: str = os.getenv("HF_TOKEN", "").strip()
+ENABLE_CHARACTER_ANIMATION: bool = (
+    os.getenv("ENABLE_CHARACTER_ANIMATION", "true").strip().lower() not in ("0", "false", "no", "off")
+)
+try:
+    HF_MAX_ANIMATED_SCENES: int = max(0, int(os.getenv("HF_MAX_ANIMATED_SCENES", "6")))
+except ValueError:
+    HF_MAX_ANIMATED_SCENES = 6
 
 # Models & pipeline count
 GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
