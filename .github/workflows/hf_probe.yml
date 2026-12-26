@@ -31,8 +31,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Probe live Hugging Face Spaces schemas
+      - name: List French edge-tts voices
+        run: |
+          echo "=== FRENCH EDGE-TTS VOICES ==="
+          edge-tts --list-voices | grep -A1 "Name: fr-" || true
+
+      - name: Probe live Hugging Face lip-sync Spaces schemas
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python -m src.character_animator --probe-spaces
+          python -m src.character_animator --probe-lipsync

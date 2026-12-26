@@ -895,12 +895,22 @@ def animate_scene_assets(
     return assets
 
 
-def probe_spaces(hf_token: str = HF_TOKEN) -> int:
-    """Inspect all configured Hugging Face Spaces and print live schemas without leaking tokens."""
+LIPSYNC_PROBE_SPACES: tuple[str, ...] = (
+    "allonsollmonopo/SadTalker-Demo",
+    "somebeast/wav2lip",
+    "Kalikoki/wav2lip",
+    "fffiloni/KDTalker",
+    "ZJYang/AniPortrait_official",
+    "artificialguybr/video-dubbing",
+)
+
+
+def probe_spaces(hf_token: str = HF_TOKEN, spaces: Sequence[str] = ALL_SPACES) -> int:
+    """Inspect configured Hugging Face Spaces and print live schemas without leaking tokens."""
     token_state = "PRÉSENT" if (hf_token or "").strip() else "ABSENT (mode anonyme)"
     print(f"=== SONDE HUGGING FACE SPACES (HF_TOKEN : {token_state}) ===")
     ok_count = 0
-    for space_id in ALL_SPACES:
+    for space_id in spaces:
         print(f"\n--- {space_id} ---")
         try:
             with PinnedGradioSpace(space_id, hf_token=hf_token, timeout_sec=35.0) as sp:
@@ -926,17 +936,20 @@ def probe_spaces(hf_token: str = HF_TOKEN) -> int:
                 ok_count += 1
         except Exception as exc:
             print(f"STATUS: ERROR | {type(exc).__name__}: {str(exc)[:300]}")
-    print(f"\n=== RÉSUMÉ SONDE : {ok_count}/{len(ALL_SPACES)} Space(s) joignable(s) ===")
+    print(f"\n=== RÉSUMÉ SONDE : {ok_count}/{len(spaces)} Space(s) joignable(s) ===")
     return 0 if ok_count > 0 else 1
 
 
 def _main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Velox Hugging Face ZeroGPU character animator")
     parser.add_argument("--probe-spaces", action="store_true", help="Inspect live HF Space Gradio schemas.")
+    parser.add_argument("--probe-lipsync", action="store_true", help="Inspect candidate lip-sync HF Spaces.")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s")
+    if args.probe_lipsync:
+        return probe_spaces(hf_token=HF_TOKEN, spaces=LIPSYNC_PROBE_SPACES)
     if args.probe_spaces:
-        return probe_spaces(hf_token=HF_TOKEN)
+        return probe_spaces(hf_token=HF_TOKEN, spaces=ALL_SPACES)
     parser.print_help()
     return 0
 
