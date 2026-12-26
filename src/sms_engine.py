@@ -231,10 +231,10 @@ Tu es le meilleur scénariste TikTok France de **conversations SMS / iMessage dr
 
 RÈGLES STRICTES :
 - Choisis un scénario vécu qui fait DÉBATTRE en commentaires : trahison de couple, secret découvert sur le téléphone, mensonge du meilleur ami, veille de mariage, sacrifice caché d'un parent, ou mauvais numéro choc.
-- **10 à 12 messages courts** (chaque message = 6 à 18 mots maximum, vrai langage SMS français naturel, **ZÉRO emoji**).
+- **9 à 11 messages courts** (chaque message = 5 à 12 mots maximum, vrai langage SMS français naturel, **ZÉRO emoji**).
 - **Message 1 (`them`)** : ACCROCHE CHOC IMMÉDIATE dès la 1re seconde (JAMAIS "Salut ça va ?").
 - Alterne naturellement `them` (contact en gris à gauche) et `me` (en bleu à droite).
-- **Messages 9 à 12** : **TWIST BRUTAL** qui retourne la situation et force tout le monde à commenter ("Qui a tort ?").
+- **Messages 8 à 11** : **TWIST BRUTAL** qui retourne la situation et force tout le monde à commenter ("Qui a tort ?").
 - `sender_gender` et `contact_gender` : `"male"` ou `"female"` (privilégie un duo mixte `"male"` / `"female"` pour 2 voix très contrastées !).
 - `hook_banner` : titre choc court (4 à 7 mots, MAJUSCULES, sans emoji).
 - `contact_name` : prénom français réaliste (ex: Clara, Inès, Thomas, Karim, Sofia, Julie, Maxime).
@@ -265,7 +265,7 @@ RÉPONDS STRICTEMENT EN JSON VALIDE :
             lambda: client.models.generate_content(model=GEMINI_MODEL, contents=prompt),
             label="Gemini SMS Drama",
             max_attempts=3,
-            is_retryable=is_retryable_api_error,
+            should_retry=is_retryable_api_error,
         )
         raw = _parse_json_lenient(getattr(resp, "text", "") or "")
     except Exception as exc:
@@ -274,7 +274,7 @@ RÉPONDS STRICTEMENT EN JSON VALIDE :
 
     raw_msgs = raw.get("messages") if isinstance(raw.get("messages"), list) else []
     messages: list[SmsMessage] = []
-    for i, item in enumerate(raw_msgs[:14]):
+    for i, item in enumerate(raw_msgs[:11]):
         if not isinstance(item, dict):
             continue
         spk = str(item.get("speaker", "them")).strip().lower()
@@ -535,11 +535,11 @@ def _sms_voice_for_role(speaker: str, script: SmsDramaScript) -> tuple[str, str,
     gender = script.sender_gender if speaker == "me" else script.contact_gender
     if script.sender_gender == script.contact_gender:
         if speaker == "me":
-            return ("fr-FR-RemyMultilingualNeural", "+7%", "+8Hz", "fr-CA-AntoineNeural")
-        return ("fr-FR-HenriNeural", "-4%", "-20Hz", "fr-BE-GerardNeural")
+            return ("fr-FR-RemyMultilingualNeural", "+12%", "+8Hz", "fr-CA-AntoineNeural")
+        return ("fr-FR-HenriNeural", "+6%", "-20Hz", "fr-BE-GerardNeural")
     if gender == "female":
-        return ("fr-FR-DeniseNeural", "+8%", "+6Hz", "fr-FR-VivienneMultilingualNeural")
-    return ("fr-FR-RemyMultilingualNeural", "+6%", "-8Hz", "fr-FR-HenriNeural")
+        return ("fr-FR-DeniseNeural", "+14%", "+6Hz", "fr-FR-VivienneMultilingualNeural")
+    return ("fr-FR-RemyMultilingualNeural", "+12%", "-8Hz", "fr-FR-HenriNeural")
 
 
 def build_sms_video(
@@ -570,9 +570,9 @@ def build_sms_video(
         if i > 0 and msg.speaker == "them":
             typing_png = frames_dir / f"sms_{i:02d}_typing.png"
             _render_sms_frame(script, shown, is_typing=True, show_cta=False).save(typing_png, format="PNG")
-            typing_dur = 0.55
+            typing_dur = 0.35
             frame_events.append((typing_png, typing_dur))
-            audio_events.append((sfx_typing, cursor + 0.04, 0.55))
+            audio_events.append((sfx_typing, cursor + 0.03, 0.55))
             cursor += typing_dur
 
         shown.append(msg)
@@ -588,39 +588,39 @@ def build_sms_video(
             max_retries=2,
             min_pacing_sec=0.0,
             max_pacing_sec=999.0,
-            target_pacing_sec=3.0,
+            target_pacing_sec=2.6,
         )
         msg_png = frames_dir / f"sms_{i:02d}_msg.png"
         _render_sms_frame(script, shown, is_typing=False, show_cta=False).save(msg_png, format="PNG")
-        event_dur = max(1.0, round(v_dur + 0.22, 3))
+        event_dur = max(0.85, round(v_dur + 0.14, 3))
         frame_events.append((msg_png, event_dur))
         audio_events.append((sfx_sent if msg.speaker == "me" else sfx_received, cursor, 0.52))
-        audio_events.append((line_mp3, cursor + 0.06, 1.0))
+        audio_events.append((line_mp3, cursor + 0.04, 1.0))
         cursor += event_dur
 
-    # Final polarizing debate CTA frame (guarantees >= 30.0s total duration)
+    # Final polarizing debate CTA frame (guarantees 30.0s..46.0s target window)
     cta_mp3 = audio_dir / "cta_host.mp3"
-    cta_text = f"{script.story_question} Dis-le en commentaire... et abonne-toi à Velox !"
+    cta_text = f"{script.story_question} Dis-le en commentaire !"
     cta_dur, _ = synthesize_voiceover(
         text=cta_text,
         output_path=cta_mp3,
         voice="fr-FR-HenriNeural",
         fallback_voice="fr-BE-GerardNeural",
-        rate="+5%",
+        rate="+12%",
         pitch="-6Hz",
         max_retries=2,
         min_pacing_sec=0.0,
         max_pacing_sec=999.0,
-        target_pacing_sec=3.5,
+        target_pacing_sec=2.8,
     )
     cta_png = frames_dir / "sms_99_cta.png"
     _render_sms_frame(script, shown, is_typing=False, show_cta=True).save(cta_png, format="PNG")
-    final_hold = max(2.8, cta_dur + 0.6)
+    final_hold = max(2.2, round(cta_dur + 0.35, 3))
     if cursor + final_hold < 30.5:
         final_hold = round(30.5 - cursor, 3)
     frame_events.append((cta_png, final_hold))
     audio_events.append((sfx_received, cursor, 0.45))
-    audio_events.append((cta_mp3, cursor + 0.12, 1.0))
+    audio_events.append((cta_mp3, cursor + 0.10, 1.0))
     total_dur = round(cursor + final_hold, 3)
 
     # Save opaque preview frame (hook Message 1 visible) for cover & Story Quiz cards

@@ -246,7 +246,7 @@ RÉPONDS STRICTEMENT EN JSON VALIDE :
             lambda: client.models.generate_content(model=GEMINI_MODEL, contents=prompt),
             label="Gemini Dilemma Script",
             max_attempts=3,
-            is_retryable=is_retryable_api_error,
+            should_retry=is_retryable_api_error,
         )
         raw = _parse_json_lenient(getattr(resp, "text", "") or "")
     except Exception as exc:
@@ -438,7 +438,7 @@ def build_dilemma_video(
             output_path=out_mp3,
             voice="fr-FR-HenriNeural",
             fallback_voice="fr-FR-RemyMultilingualNeural",
-            rate="+8%",
+            rate="+12%",
             pitch="+4Hz",
             max_retries=2,
             min_pacing_sec=0.0,
