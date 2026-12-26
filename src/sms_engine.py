@@ -1,4 +1,4 @@
-"""Native 0-GPU iOS SMS / iMessage Drama video engine (multi-voice + typing ••• + pop SFX + twist)."""
+"""High-action 0-GPU iOS SMS / iMessage Drama video engine (18-24s, multi-clip HD action background, floating bubbles, boom SFX, shake, 128 BPM beat)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from src.config import (
     AUDIO_LUFS_TARGET,
     AUDIO_TRUE_PEAK,
     BGM_VOLUME,
-    COVERR_API_KEY,
     FONTS_DIR,
     GEMINI_API_KEY,
     GEMINI_MODEL,
@@ -33,6 +32,7 @@ from src.scriptwriter import _parse_json_lenient
 from src.sound_designer import generate_suspense_bed
 from src.topic_selector import Topic
 from src.tts_engine import synthesize_voiceover
+from src.visual_engine import _try_fetch_stock_video
 
 logger = logging.getLogger(__name__)
 
@@ -55,11 +55,19 @@ _HEAD_FONT_CANDIDATES = (
 )
 
 _AVATAR_PALETTE: tuple[tuple[int, int, int], ...] = (
-    (225, 65, 95),
+    (255, 45, 85),
     (52, 130, 245),
     (145, 85, 240),
     (24, 170, 145),
     (235, 125, 45),
+)
+
+_SMS_BG_QUERIES: tuple[tuple[str, str], ...] = (
+    ("night car driving city", "city night traffic"),
+    ("woman phone night", "smartphone dark"),
+    ("neon street night", "night city lights"),
+    ("rain window night", "city rain night"),
+    ("running night street", "dark street lights"),
 )
 
 
@@ -74,7 +82,7 @@ class SmsMessage:
 
 @dataclass
 class SmsDramaScript:
-    """Complete script for a 0-GPU iOS SMS Drama viral TikTok."""
+    """Complete script for a fast-paced 0-GPU iOS SMS Drama viral TikTok."""
 
     topic: Topic
     contact_name: str
@@ -125,43 +133,56 @@ def _load_font(candidates: Sequence[str], size: int) -> ImageFont.FreeTypeFont |
 
 
 def _write_sms_sfx_wav(kind: str, out_wav: Path, sample_rate: int = 48000) -> Path:
-    """Generate crisp pure-Python procedural iOS SMS sound effects (received / sent / typing)."""
+    """Generate crisp pure-Python procedural iOS SMS & Vine-boom sound effects."""
     out_wav.parent.mkdir(parents=True, exist_ok=True)
-    if kind == "received":
-        dur = 0.22
+    if kind == "boom":
+        dur = 0.55
         total = int(sample_rate * dur)
         samples: list[int] = []
+        phase = 0.0
         for i in range(total):
             t = i / sample_rate
-            if t < 0.085:
+            freq = 92.0 * math.exp(-t * 3.8) + 34.0
+            phase += 2.0 * math.pi * freq / sample_rate
+            env = min(1.0, t / 0.006) * math.exp(-t * 4.5)
+            raw = math.sin(phase)
+            val = raw + 0.25 * math.tanh(2.4 * raw)
+            samples.append(max(-32767, min(32767, int(val * env * 28000))))
+    elif kind == "received":
+        dur = 0.20
+        total = int(sample_rate * dur)
+        samples = []
+        for i in range(total):
+            t = i / sample_rate
+            if t < 0.08:
                 env = math.sin(math.pi * min(1.0, t / 0.008)) * math.exp(-t * 18.0)
                 val = 0.65 * math.sin(2.0 * math.pi * 880.0 * t) + 0.22 * math.sin(2.0 * math.pi * 1760.0 * t)
             else:
-                dt = t - 0.085
+                dt = t - 0.08
                 env = math.sin(math.pi * min(1.0, dt / 0.008)) * math.exp(-dt * 16.0)
                 val = 0.72 * math.sin(2.0 * math.pi * 1320.0 * dt) + 0.25 * math.sin(2.0 * math.pi * 2640.0 * dt)
-            samples.append(max(-32767, min(32767, int(val * env * 22000))))
+            samples.append(max(-32767, min(32767, int(val * env * 23000))))
     elif kind == "sent":
-        dur = 0.13
+        dur = 0.12
         total = int(sample_rate * dur)
         samples = []
         for i in range(total):
             t = i / sample_rate
             frac = t / dur
-            freq = 480.0 + 480.0 * (frac ** 0.7)
+            freq = 500.0 + 500.0 * (frac ** 0.7)
             env = math.sin(math.pi * frac) ** 0.75
             val = math.sin(2.0 * math.pi * freq * t)
-            samples.append(max(-32767, min(32767, int(val * env * 14000))))
+            samples.append(max(-32767, min(32767, int(val * env * 15000))))
     else:  # typing subtle double tap
-        dur = 0.14
+        dur = 0.12
         total = int(sample_rate * dur)
         samples = []
         for i in range(total):
             t = i / sample_rate
             hit1 = math.exp(-((t - 0.015) ** 2) / 0.00004)
-            hit2 = math.exp(-((t - 0.085) ** 2) / 0.00004)
-            val = (hit1 * math.sin(2.0 * math.pi * 620.0 * t) + hit2 * math.sin(2.0 * math.pi * 700.0 * t))
-            samples.append(max(-32767, min(32767, int(val * 7000))))
+            hit2 = math.exp(-((t - 0.075) ** 2) / 0.00004)
+            val = hit1 * math.sin(2.0 * math.pi * 640.0 * t) + hit2 * math.sin(2.0 * math.pi * 720.0 * t)
+            samples.append(max(-32767, min(32767, int(val * 8000))))
 
     with wave.open(str(out_wav), "wb") as wf:
         wf.setnchannels(1)
@@ -173,30 +194,26 @@ def _write_sms_sfx_wav(kind: str, out_wav: Path, sample_rate: int = 48000) -> Pa
 
 def _fallback_sms_script(topic: Topic) -> SmsDramaScript:
     msgs = [
-        SmsMessage("them", "Pourquoi tu as changé le code de ton téléphone hier soir ?", "23:41"),
-        SmsMessage("me", "J'ai rien changé du tout... tu parles de quoi ?", "23:41"),
-        SmsMessage("them", "Arrête de mentir. Une notif est apparue pendant que tu dormais.", "23:42"),
-        SmsMessage("me", "Attends... c'était qui ?", "23:42"),
-        SmsMessage("them", "Juste un prénom. Lucas. Avec un cœur rouge.", "23:42"),
-        SmsMessage("me", "C'est mon cousin... tu me fais vraiment zéro confiance ?", "23:43"),
-        SmsMessage("them", "Ton cousin t'écrit 'supprime vite avant qu'il rentre' ?", "23:43"),
-        SmsMessage("me", "... Ok. Tu veux la vérité ?", "23:44"),
-        SmsMessage("them", "Vas-y. Dis-la moi en face.", "23:44"),
-        SmsMessage("me", "Il préparait ta fête surprise pour tes 30 ans. Regarde le salon.", "23:45"),
-        SmsMessage("them", "Attends... ne me dis pas que j'ai tout gâché...", "23:45"),
+        SmsMessage("them", "Pourquoi tu as supprimé la notif de Lucas ?", "23:41"),
+        SmsMessage("me", "Calme-toi, c'est juste mon cousin.", "23:41"),
+        SmsMessage("them", "Il t'a écrit : efface vite avant qu'il rentre.", "23:42"),
+        SmsMessage("me", "Attends, tu as fouillé mon tel ?", "23:42"),
+        SmsMessage("them", "Avoue tout maintenant !", "23:42"),
+        SmsMessage("me", "Il préparait ta fête surprise pour tes 30 ans.", "23:43"),
+        SmsMessage("them", "Oh non... dis-moi que c'est pas vrai.", "23:43"),
     ]
     return SmsDramaScript(
         topic=topic,
         contact_name="Camille",
         contact_initials="CA",
         avatar_color=_AVATAR_PALETTE[0],
-        hook_banner="ELLE A LU SON TELEPHONE A 23H41",
+        hook_banner="ELLE A FOUILLE SON TELEPHONE A 23H41",
         sender_gender="male",
         contact_gender="female",
         messages=msgs,
-        cover_title="ELLE A LU SON TELEPHONE",
-        cover_subtitle="Le dernier message retourne tout",
-        tiktok_description="Il a changé son code et elle a craqué... Lis jusqu'au dernier SMS ! Qui a tort : LUI ou ELLE ? Dis-le en commentaire.",
+        cover_title="ELLE A FOUILLE SON TEL",
+        cover_subtitle="Le twist final retourne tout",
+        tiktok_description="Elle a lu le mauvais SMS et a tout gâché... Qui a tort : LUI ou ELLE ? Dis-le en commentaire !",
         hashtags=["#velox", "#sms", "#histoire", "#couple", "#twist", "#pourtoi"],
         story_question="Qui a tort dans cet échange ?",
         story_option_a="ELLE (trop jalouse)",
@@ -209,7 +226,7 @@ def generate_sms_script(
     history: Sequence[dict[str, Any]] | None = None,
     optimization_block: str = "",
 ) -> SmsDramaScript:
-    """Generate a hyper-engaging French iOS SMS drama script using Gemini 3.5 Flash-lite."""
+    """Generate a hyper-punchy 7-8 message French iOS SMS drama script using Gemini 3.5 Flash-lite."""
     from google import genai
 
     recent_titles = [
@@ -224,25 +241,25 @@ def generate_sms_script(
     )
 
     prompt = f"""
-Tu es le meilleur scénariste TikTok France de **conversations SMS / iMessage dramatiques** (100K à 2M de vues).
-Écris une conversation SMS **ultra-réaliste, tendue et addictif** en français inspirée de : "{topic.title}".
+Tu es le meilleur scénariste TikTok France de **conversations SMS / iMessage explosives** (18 à 24 secondes, 500K+ vues).
+Écris un échange SMS **ultra-tendu, nerveux et choc** inspiré de : "{topic.title}".
 {avoid_block}
 {optimization_block}
 
 RÈGLES STRICTES :
-- Choisis un scénario vécu qui fait DÉBATTRE en commentaires : trahison de couple, secret découvert sur le téléphone, mensonge du meilleur ami, veille de mariage, sacrifice caché d'un parent, ou mauvais numéro choc.
-- **9 à 11 messages courts** (chaque message = 5 à 12 mots maximum, vrai langage SMS français naturel, **ZÉRO emoji**).
-- **Message 1 (`them`)** : ACCROCHE CHOC IMMÉDIATE dès la 1re seconde (JAMAIS "Salut ça va ?").
-- Alterne naturellement `them` (contact en gris à gauche) et `me` (en bleu à droite).
-- **Messages 8 à 11** : **TWIST BRUTAL** qui retourne la situation et force tout le monde à commenter ("Qui a tort ?").
+- Choisis un drama qui déclenche des commentaires immédiats : trahison, mensonge découvert, veille de mariage, secret de famille, mauvais numéro.
+- **7 à 8 messages ULTRA-COURTS et EXPLOSIFS** (**4 à 10 mots maximum par bulle** — rythme TikTok nerveux, ZÉRO blabla, ZÉRO emoji).
+- **Message 1 (`them`)** : claque émotionnelle immédiate dès 0.0 s (accusation/choc brutal, jamais "Salut ça va ?").
+- Alterne `them` (gris à gauche) et `me` (bleu à droite).
+- **Messages 6 à 8** : **TWIST CHOC** qui retourne toute l'histoire et force le débat ("Qui a tort ?").
 - `sender_gender` et `contact_gender` : `"male"` ou `"female"` (privilégie un duo mixte `"male"` / `"female"` pour 2 voix très contrastées !).
-- `hook_banner` : titre choc court (4 à 7 mots, MAJUSCULES, sans emoji).
+- `hook_banner` : titre choc ultra-court (4 à 7 mots, MAJUSCULES, sans emoji).
 - `contact_name` : prénom français réaliste (ex: Clara, Inès, Thomas, Karim, Sofia, Julie, Maxime).
 
 RÉPONDS STRICTEMENT EN JSON VALIDE :
 {{
   "contact_name": "Clara",
-  "hook_banner": "IL A OUBLIE SON TELEPHONE DEVERROUILLE",
+  "hook_banner": "IL A LAISSE SON TEL DEVERROUILLE",
   "sender_gender": "male",
   "contact_gender": "female",
   "messages": [
@@ -250,8 +267,8 @@ RÉPONDS STRICTEMENT EN JSON VALIDE :
     {{"speaker": "me", "text": "...", "time_label": "23:14"}}
   ],
   "cover_title": "4 à 6 mots chocs",
-  "cover_subtitle": "Sous-titre court de 5 à 8 mots",
-  "tiktok_description": "Accroche courte + question clivante qui force le commentaire (ex: Qui a tort : LUI ou ELLE ?)",
+  "cover_subtitle": "Sous-titre court de 4 à 7 mots",
+  "tiktok_description": "Accroche courte + question clivante (ex: Qui a tort : LUI ou ELLE ?)",
   "hashtags": ["#velox", "#sms", "#histoire", "#twist", "#debat", "#pourtoi"],
   "story_question": "Qui a tort dans cette histoire ?",
   "story_option_a": "LUI",
@@ -274,7 +291,7 @@ RÉPONDS STRICTEMENT EN JSON VALIDE :
 
     raw_msgs = raw.get("messages") if isinstance(raw.get("messages"), list) else []
     messages: list[SmsMessage] = []
-    for i, item in enumerate(raw_msgs[:11]):
+    for i, item in enumerate(raw_msgs[:8]):
         if not isinstance(item, dict):
             continue
         spk = str(item.get("speaker", "them")).strip().lower()
@@ -285,7 +302,7 @@ RÉPONDS STRICTEMENT EN JSON VALIDE :
         tlbl = _clean_display_text(str(item.get("time_label", ""))) or f"23:{14 + i // 2:02d}"
         messages.append(SmsMessage(speaker=spk, text=txt, time_label=tlbl))
 
-    if len(messages) < 8:
+    if len(messages) < 6:
         logger.warning("Script SMS trop court (%d msgs) ; utilisation du scénario de secours.", len(messages))
         return _fallback_sms_script(topic)
 
@@ -308,12 +325,12 @@ RÉPONDS STRICTEMENT EN JSON VALIDE :
         contact_name=contact_name,
         contact_initials=initials or "VX",
         avatar_color=avatar_color,
-        hook_banner=_clean_display_text(str(raw.get("hook_banner", "LIS JUSQU'AU DERNIER SMS"))).upper()[:48],
+        hook_banner=_clean_display_text(str(raw.get("hook_banner", "LIS JUSQU'AU TWIST FINAL"))).upper()[:46],
         sender_gender=sender_g,
         contact_gender=contact_g,
         messages=messages,
-        cover_title=_clean_display_text(str(raw.get("cover_title", topic.title)))[:46],
-        cover_subtitle=_clean_display_text(str(raw.get("cover_subtitle", "Le dernier message retourne tout")))[:60],
+        cover_title=_clean_display_text(str(raw.get("cover_title", topic.title)))[:44],
+        cover_subtitle=_clean_display_text(str(raw.get("cover_subtitle", "Le twist final retourne tout")))[:56],
         tiktok_description=_clean_display_text(str(raw.get("tiktok_description", "Qui a tort : LUI ou ELLE ? Dis-le en commentaire !"))),
         hashtags=hashtags,
         story_question=_clean_display_text(str(raw.get("story_question", "Qui a tort dans cette histoire ?"))),
@@ -346,57 +363,52 @@ def _wrap_pixel_text(
 
 
 def _render_midnight_backdrop(out_path: Path) -> Path:
-    """Create a rich dark moody midnight cinema backdrop when no Coverr HD clip is available."""
+    """Create a rich dark moody midnight cinema backdrop when no HD stock clips are available."""
     img = Image.new("RGB", (TARGET_WIDTH, TARGET_HEIGHT), (9, 12, 22))
     draw = ImageDraw.Draw(img, "RGBA")
     rng = random.Random(42)
-    # Soft atmospheric vertical gradient
     for y in range(0, TARGET_HEIGHT, 4):
         frac = y / TARGET_HEIGHT
-        r = int(8 + 14 * frac)
-        g = int(12 + 12 * math.sin(frac * math.pi))
-        b = int(28 + 20 * (1.0 - frac))
+        r = int(12 + 24 * frac)
+        g = int(14 + 14 * math.sin(frac * math.pi))
+        b = int(34 + 28 * (1.0 - frac))
         draw.rectangle((0, y, TARGET_WIDTH, y + 4), fill=(r, g, b, 255))
-    # Subtle bokeh city lights
-    for _ in range(28):
+    for _ in range(34):
         cx = rng.randint(40, TARGET_WIDTH - 40)
         cy = rng.randint(60, TARGET_HEIGHT - 60)
-        rad = rng.randint(28, 120)
-        color = rng.choice([(40, 120, 255, 22), (255, 170, 60, 18), (220, 60, 110, 16), (80, 210, 220, 15)])
+        rad = rng.randint(36, 150)
+        color = rng.choice([(255, 45, 85, 34), (40, 120, 255, 32), (255, 175, 50, 24), (80, 220, 230, 20)])
         draw.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), fill=color)
     img.save(out_path, format="PNG")
     return out_path
 
 
-def _try_fetch_coverr_backdrop(work_dir: Path) -> Path | None:
-    """Best-effort fetch of a dark atmospheric vertical Coverr HD clip for the SMS background."""
-    if not COVERR_API_KEY:
-        return None
-    try:
-        import requests
+def _fetch_action_bg_clips(work_dir: Path, count: int = 4) -> list[Path]:
+    """Fetch up to `count` unique moving HD drama clips via Coverr (x-api-key) / Pixabay / Pexels."""
+    clips: list[Path] = []
+    used_stock_ids: set[str] = set()
+    disabled_providers: set[str] = set()
+    error_counts: dict[str, int] = {}
 
-        resp = requests.get(
-            "https://api.coverr.co/videos",
-            params={"query": "rain night city", "page_size": 5},
-            headers={"Authorization": f"Bearer {COVERR_API_KEY}"},
-            timeout=15,
+    for idx, (primary_q, fallback_q) in enumerate(_SMS_BG_QUERIES):
+        if len(clips) >= count:
+            break
+        dst = work_dir / f"bg_clip_{idx}.mp4"
+        res = _try_fetch_stock_video(
+            stock_query=primary_q,
+            fallback_query=fallback_q,
+            mp4_path=dst,
+            used_stock_ids=used_stock_ids,
+            disabled_providers=disabled_providers,
+            error_counts=error_counts,
         )
-        if resp.status_code != 200:
-            return None
-        hits = resp.json().get("hits") or []
-        for hit in hits:
-            urls = hit.get("urls") or {}
-            mp4_url = str(urls.get("mp4_preview") or urls.get("mp4") or "").strip()
-            if not mp4_url:
-                continue
-            vr = requests.get(mp4_url, timeout=25)
-            if vr.status_code == 200 and len(vr.content) > 100_000:
-                dst = work_dir / "sms_bg_coverr.mp4"
-                dst.write_bytes(vr.content)
-                return dst
-    except Exception as exc:
-        logger.debug("Coverr indisponible pour fond SMS (%s) ; utilisation du fond cinématique.", type(exc).__name__)
-    return None
+        if res is not None:
+            clip_path, _meta = res
+            if clip_path.exists() and clip_path.stat().st_size > 50_000:
+                clips.append(clip_path)
+
+    logger.info("Fonds vidéo HD SMS chargés : %d clip(s) en mouvement.", len(clips))
+    return clips
 
 
 def _render_sms_frame(
@@ -404,127 +416,178 @@ def _render_sms_frame(
     shown_messages: Sequence[SmsMessage],
     is_typing: bool = False,
     show_cta: bool = False,
+    highlight_last_twist: bool = False,
 ) -> Image.Image:
-    """Render one crisp 1080x1920 RGBA glassmorphic iOS iMessage overlay inside TikTok safe zones."""
+    """Render a floating RGBA iOS SMS overlay over live moving HD footage (no giant opaque card)."""
     canvas = Image.new("RGBA", (TARGET_WIDTH, TARGET_HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    head_font = _load_font(_HEAD_FONT_CANDIDATES, 42)
+    head_font = _load_font(_HEAD_FONT_CANDIDATES, 44)
     pill_font = _load_font(_HEAD_FONT_CANDIDATES, 26)
-    name_font = _load_font(_BODY_FONT_CANDIDATES, 36)
-    status_font = _load_font(_REG_FONT_CANDIDATES, 24)
-    msg_font = _load_font(_BODY_FONT_CANDIDATES, 34)
+    name_font = _load_font(_BODY_FONT_CANDIDATES, 34)
+    status_font = _load_font(_REG_FONT_CANDIDATES, 22)
+    msg_font = _load_font(_BODY_FONT_CANDIDATES, 38)
+    twist_font = _load_font(_HEAD_FONT_CANDIDATES, 22)
     small_font = _load_font(_REG_FONT_CANDIDATES, 21)
     cta_font = _load_font(_HEAD_FONT_CANDIDATES, 34)
 
-    # Top hook banner (safe zone y=88..215)
-    pill_w, pill_h = 260, 44
-    pill_x = 56
-    pill_y = 88
-    draw.rounded_rectangle((pill_x, pill_y, pill_x + pill_w, pill_y + pill_h), radius=22, fill=(255, 215, 0, 245))
-    draw.text((pill_x + pill_w // 2, pill_y + pill_h // 2), "VELOX SMS", font=pill_font, fill=(12, 14, 20, 255), anchor="mm")
+    # Top subtle readability gradient (y=0..330) — leaves 75%+ of the moving video crystal clear
+    for y in range(0, 330, 3):
+        alpha = int(195 * (1.0 - y / 330.0) ** 1.35)
+        draw.rectangle((0, y, TARGET_WIDTH, y + 3), fill=(6, 8, 14, alpha))
 
-    banner_lines = _wrap_pixel_text(draw, script.hook_banner, head_font, 860)[:2]
-    by = 148
+    # Top crimson alert pill + bold white hook banner (y=82..198)
+    pill_w, pill_h = 250, 44
+    pill_x, pill_y = 56, 82
+    draw.rounded_rectangle((pill_x + 3, pill_y + 4, pill_x + pill_w + 3, pill_y + pill_h + 4), radius=22, fill=(0, 0, 0, 140))
+    draw.rounded_rectangle((pill_x, pill_y, pill_x + pill_w, pill_y + pill_h), radius=22, fill=(255, 45, 85, 250))
+    draw.text((pill_x + pill_w // 2, pill_y + pill_h // 2), "ALERTE SMS", font=pill_font, fill=(255, 255, 255, 255), anchor="mm")
+
+    banner_lines = _wrap_pixel_text(draw, script.hook_banner, head_font, 920)[:2]
+    by = 140
     for line in banner_lines:
-        draw.text((58, by + 2), line, font=head_font, fill=(0, 0, 0, 210))
+        for ox, oy in ((-3, -3), (3, -3), (-3, 3), (3, 3), (0, 4)):
+            draw.text((56 + ox, by + oy), line, font=head_font, fill=(0, 0, 0, 225))
         draw.text((56, by), line, font=head_font, fill=(255, 255, 255, 255))
         by += 48
 
-    # Glassmorphic iOS phone card (leaves right icons & bottom TikTok caption unobstructed)
-    card_x0, card_y0, card_x1, card_y1 = 56, 262, 926, 1485
-    draw.rounded_rectangle((card_x0 - 4, card_y0 - 4, card_x1 + 4, card_y1 + 4), radius=46, fill=(255, 255, 255, 38))
-    draw.rounded_rectangle((card_x0, card_y0, card_x1, card_y1), radius=44, fill=(16, 17, 24, 228))
-
-    # iOS frosted header bar
-    header_h = 114
-    draw.rounded_rectangle((card_x0, card_y0, card_x1, card_y0 + header_h), radius=44, fill=(28, 29, 38, 245))
-    draw.rectangle((card_x0, card_y0 + 50, card_x1, card_y0 + header_h), fill=(28, 29, 38, 245))
-    draw.line((card_x0, card_y0 + header_h, card_x1, card_y0 + header_h), fill=(255, 255, 255, 32), width=2)
-
-    av_r = 36
-    av_cx, av_cy = card_x0 + 68, card_y0 + header_h // 2
+    # Compact frosted contact pill (x=56..926, y=230..316)
+    cx0, cy0, cx1, cy1 = 56, 230, 926, 316
+    draw.rounded_rectangle((cx0 + 4, cy0 + 5, cx1 + 4, cy1 + 5), radius=32, fill=(0, 0, 0, 110))
+    draw.rounded_rectangle(
+        (cx0, cy0, cx1, cy1),
+        radius=32,
+        fill=(16, 18, 28, 200),
+        outline=(255, 255, 255, 65),
+        width=2,
+    )
+    av_r = 28
+    av_cx, av_cy = cx0 + 46, (cy0 + cy1) // 2
     draw.ellipse((av_cx - av_r, av_cy - av_r, av_cx + av_r, av_cy + av_r), fill=(*script.avatar_color, 255))
-    draw.text((av_cx, av_cy), script.contact_initials, font=name_font, fill=(255, 255, 255, 255), anchor="mm")
-
-    draw.text((av_cx + 58, av_cy - 14), script.contact_name, font=name_font, fill=(255, 255, 255, 255), anchor="lm")
+    draw.text((av_cx, av_cy), script.contact_initials, font=pill_font, fill=(255, 255, 255, 255), anchor="mm")
+    draw.text((av_cx + 46, av_cy - 12), script.contact_name, font=name_font, fill=(255, 255, 255, 255), anchor="lm")
     status_label = "Ecrit..." if is_typing else "En ligne"
     status_col = (255, 215, 0, 255) if is_typing else (72, 219, 128, 255)
-    draw.ellipse((av_cx + 58, av_cy + 14, av_cx + 72, av_cy + 28), fill=status_col)
-    draw.text((av_cx + 82, av_cy + 21), status_label, font=status_font, fill=(205, 210, 224, 240), anchor="lm")
-
-    # Right header timestamp
+    draw.ellipse((av_cx + 46, av_cy + 12, av_cx + 60, av_cy + 26), fill=status_col)
+    draw.text((av_cx + 70, av_cy + 19), status_label, font=status_font, fill=(220, 224, 238, 240), anchor="lm")
     last_time = shown_messages[-1].time_label if shown_messages else "23:14"
-    draw.text((card_x1 - 36, av_cy), last_time, font=status_font, fill=(150, 156, 174, 220), anchor="rm")
+    draw.text((cx1 - 30, av_cy), last_time, font=status_font, fill=(195, 202, 220, 230), anchor="rm")
 
-    # Message viewport with auto-scroll from bottom
-    vp_top = card_y0 + header_h + 24
-    vp_bottom = card_y1 - (132 if show_cta else 34)
-    inner_left = card_x0 + 28
-    inner_right = card_x1 - 28
-    max_bubble_text_w = 570
-    pad_x, pad_y = 26, 18
-    line_h = 42
-    gap_y = 18
+    # Floating iOS message bubbles (max last 4 visible items so live action video breathes!)
+    vp_top = 344
+    vp_max_h = 940
+    inner_left = 56
+    inner_right = 926
+    max_bubble_text_w = 590
+    pad_x, pad_y = 28, 20
+    line_h = 46
+    gap_y = 22
 
-    rendered_items: list[tuple[str, list[str], int, int]] = []
-    for msg in shown_messages:
+    rendered_items: list[tuple[str, list[str], int, int, bool]] = []
+    total_msgs = len(shown_messages)
+    for idx_m, msg in enumerate(shown_messages):
         lines = _wrap_pixel_text(draw, msg.text, msg_font, max_bubble_text_w)
         tw = max((draw.textbbox((0, 0), ln, font=msg_font)[2] for ln in lines), default=80)
-        bw = min(inner_right - inner_left - 70, tw + pad_x * 2)
+        bw = min(inner_right - inner_left - 64, tw + pad_x * 2)
         bh = len(lines) * line_h + pad_y * 2
-        rendered_items.append((msg.speaker, lines, bw, bh))
+        is_twist_item = bool(highlight_last_twist and not is_typing and idx_m == total_msgs - 1)
+        rendered_items.append((msg.speaker, lines, bw, bh, is_twist_item))
 
     if is_typing:
-        rendered_items.append(("typing", ["•  •  •"], 144, 66))
+        rendered_items.append(("typing", ["•  •  •"], 154, 72, False))
 
-    # Select trailing bubbles that fit cleanly inside the viewport
-    visible: list[tuple[str, list[str], int, int]] = []
+    # Keep at most the last 4 bubbles and fit comfortably within vp_max_h
+    visible: list[tuple[str, list[str], int, int, bool]] = []
     total_h = 0
-    for item in reversed(rendered_items):
+    for item in reversed(rendered_items[-4:]):
         item_h = item[3] + gap_y
-        if visible and total_h + item_h > (vp_bottom - vp_top):
+        if visible and total_h + item_h > vp_max_h:
             break
         visible.append(item)
         total_h += item_h
     visible.reverse()
 
-    cursor_y = vp_top
-    if total_h < (vp_bottom - vp_top) and len(visible) >= 4:
-        cursor_y = vp_bottom - total_h
-
-    for idx_v, (spk, lines, bw, bh) in enumerate(visible):
+    cursor_y = vp_top + 18
+    for idx_v, (spk, lines, bw, bh, is_twist_item) in enumerate(visible):
         if spk == "typing":
             bx0, bx1 = inner_left, inner_left + bw
-            draw.rounded_rectangle((bx0, cursor_y, bx1, cursor_y + bh), radius=28, fill=(48, 50, 62, 245))
-            draw.text(((bx0 + bx1) // 2, cursor_y + bh // 2), "• • •", font=name_font, fill=(220, 224, 238, 255), anchor="mm")
+            draw.rounded_rectangle((bx0 + 5, cursor_y + 7, bx1 + 5, cursor_y + bh + 7), radius=30, fill=(0, 0, 0, 125))
+            draw.rounded_rectangle(
+                (bx0, cursor_y, bx1, cursor_y + bh),
+                radius=30,
+                fill=(20, 22, 34, 240),
+                outline=(255, 255, 255, 90),
+                width=2,
+            )
+            draw.text(((bx0 + bx1) // 2, cursor_y + bh // 2), "• • •", font=name_font, fill=(255, 255, 255, 255), anchor="mm")
         elif spk == "me":
             bx0, bx1 = inner_right - bw, inner_right
-            draw.rounded_rectangle((bx0, cursor_y, bx1, cursor_y + bh), radius=28, fill=(10, 132, 255, 250))
+            draw.rounded_rectangle((bx0 + 5, cursor_y + 7, bx1 + 5, cursor_y + bh + 7), radius=30, fill=(0, 0, 0, 130))
+            if is_twist_item:
+                draw.rounded_rectangle(
+                    (bx0 - 6, cursor_y - 6, bx1 + 6, cursor_y + bh + 6),
+                    radius=34,
+                    outline=(255, 215, 0, 255),
+                    width=4,
+                )
+            draw.rounded_rectangle(
+                (bx0, cursor_y, bx1, cursor_y + bh),
+                radius=30,
+                fill=(10, 132, 255, 248),
+                outline=(255, 45, 85, 255) if is_twist_item else (140, 200, 255, 110),
+                width=5 if is_twist_item else 2,
+            )
             ty = cursor_y + pad_y
             for ln in lines:
                 draw.text((bx0 + pad_x, ty), ln, font=msg_font, fill=(255, 255, 255, 255))
                 ty += line_h
-            if idx_v == len(visible) - 1 and not is_typing:
-                draw.text((bx1 - 6, cursor_y + bh + 12), "Lu", font=small_font, fill=(165, 175, 198, 220), anchor="rm")
+            if is_twist_item:
+                draw.rounded_rectangle((bx0 + 18, cursor_y - 20, bx0 + 150, cursor_y + 12), radius=14, fill=(255, 45, 85, 255))
+                draw.text((bx0 + 84, cursor_y - 4), "TWIST !", font=twist_font, fill=(255, 255, 255, 255), anchor="mm")
+            elif idx_v == len(visible) - 1 and not is_typing:
+                draw.text((bx1 - 6, cursor_y + bh + 12), "Lu", font=small_font, fill=(235, 240, 255, 225), anchor="rm")
         else:
             bx0, bx1 = inner_left, inner_left + bw
-            draw.rounded_rectangle((bx0, cursor_y, bx1, cursor_y + bh), radius=28, fill=(44, 46, 58, 245))
+            draw.rounded_rectangle((bx0 + 5, cursor_y + 7, bx1 + 5, cursor_y + bh + 7), radius=30, fill=(0, 0, 0, 130))
+            if is_twist_item:
+                draw.rounded_rectangle(
+                    (bx0 - 6, cursor_y - 6, bx1 + 6, cursor_y + bh + 6),
+                    radius=34,
+                    outline=(255, 215, 0, 255),
+                    width=4,
+                )
+            draw.rounded_rectangle(
+                (bx0, cursor_y, bx1, cursor_y + bh),
+                radius=30,
+                fill=(20, 22, 34, 240),
+                outline=(255, 45, 85, 255) if is_twist_item else (255, 255, 255, 85),
+                width=5 if is_twist_item else 2,
+            )
             ty = cursor_y + pad_y
             for ln in lines:
-                draw.text((bx0 + pad_x, ty), ln, font=msg_font, fill=(245, 247, 252, 255))
+                draw.text((bx0 + pad_x, ty), ln, font=msg_font, fill=(255, 255, 255, 255))
                 ty += line_h
+            if is_twist_item:
+                draw.rounded_rectangle((bx1 - 150, cursor_y - 20, bx1 - 18, cursor_y + 12), radius=14, fill=(255, 45, 85, 255))
+                draw.text((bx1 - 84, cursor_y - 4), "TWIST !", font=twist_font, fill=(255, 255, 255, 255), anchor="mm")
         cursor_y += bh + gap_y
 
-    # Bottom polarizing debate CTA bar inside phone card on final state
+    # Bold polarizing gold CTA pill on closing state
     if show_cta:
-        cta_y0 = card_y1 - 110
-        draw.rounded_rectangle((card_x0 + 24, cta_y0, card_x1 - 24, card_y1 - 24), radius=24, fill=(255, 215, 0, 250))
+        cta_x0, cta_y0, cta_x1, cta_y1 = 76, 1370, 906, 1458
+        draw.rounded_rectangle((cta_x0 + 4, cta_y0 + 6, cta_x1 + 4, cta_y1 + 6), radius=30, fill=(0, 0, 0, 155))
+        draw.rounded_rectangle(
+            (cta_x0, cta_y0, cta_x1, cta_y1),
+            radius=30,
+            fill=(255, 215, 0, 255),
+            outline=(12, 14, 20, 255),
+            width=4,
+        )
         draw.text(
-            ((card_x0 + card_x1) // 2, (cta_y0 + card_y1 - 24) // 2),
+            ((cta_x0 + cta_x1) // 2, (cta_y0 + cta_y1) // 2),
             "QUI A TORT ? COMMENTE !",
             font=cta_font,
-            fill=(14, 16, 24, 255),
+            fill=(12, 14, 20, 255),
             anchor="mm",
         )
 
@@ -535,11 +598,31 @@ def _sms_voice_for_role(speaker: str, script: SmsDramaScript) -> tuple[str, str,
     gender = script.sender_gender if speaker == "me" else script.contact_gender
     if script.sender_gender == script.contact_gender:
         if speaker == "me":
-            return ("fr-FR-RemyMultilingualNeural", "+12%", "+8Hz", "fr-CA-AntoineNeural")
-        return ("fr-FR-HenriNeural", "+6%", "-20Hz", "fr-BE-GerardNeural")
+            return ("fr-FR-RemyMultilingualNeural", "+20%", "+8Hz", "fr-CA-AntoineNeural")
+        return ("fr-FR-HenriNeural", "+14%", "-18Hz", "fr-BE-GerardNeural")
     if gender == "female":
-        return ("fr-FR-DeniseNeural", "+14%", "+6Hz", "fr-FR-VivienneMultilingualNeural")
-    return ("fr-FR-RemyMultilingualNeural", "+12%", "-8Hz", "fr-FR-HenriNeural")
+        return ("fr-FR-DeniseNeural", "+22%", "+6Hz", "fr-FR-VivienneMultilingualNeural")
+    return ("fr-FR-RemyMultilingualNeural", "+20%", "-6Hz", "fr-FR-HenriNeural")
+
+
+def _extract_preview_bg_frame(clip_path: Path, out_png: Path) -> bool:
+    """Extract a crisp 1080x1920 still frame from a real HD background clip for covers & Story cards."""
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-ss", "0.5", "-i", str(clip_path),
+                "-frames:v", "1",
+                "-vf", f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,crop={TARGET_WIDTH}:{TARGET_HEIGHT}",
+                str(out_png),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return out_png.exists() and out_png.stat().st_size > 10_000
+    except subprocess.CalledProcessError:
+        return False
 
 
 def build_sms_video(
@@ -548,7 +631,7 @@ def build_sms_video(
     work_dir: Path,
     bg_video_path: Path | None = None,
 ) -> tuple[Path, float, Path]:
-    """Assemble a complete 1080x1920 iOS SMS Drama MP4 with dual voices, SFX, and suspense BGM."""
+    """Assemble a punchy 18-24s 1080x1920 SMS Drama MP4 with moving HD cuts, shake, booms, and 128 BPM beat."""
     work_dir.mkdir(parents=True, exist_ok=True)
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
     frames_dir = work_dir / "frames"
@@ -559,10 +642,14 @@ def build_sms_video(
     sfx_received = _write_sms_sfx_wav("received", audio_dir / "sfx_received.wav")
     sfx_sent = _write_sms_sfx_wav("sent", audio_dir / "sfx_sent.wav")
     sfx_typing = _write_sms_sfx_wav("typing", audio_dir / "sfx_typing.wav")
+    sfx_boom = _write_sms_sfx_wav("boom", audio_dir / "sfx_boom.wav")
+
+    twist_idx = max(1, len(script.messages) - 2)
+    twist_time_sec = 10.0
 
     # Timeline events: (overlay_png, duration_sec) and audio placements: (wav_or_mp3, start_sec, volume)
     frame_events: list[tuple[Path, float]] = []
-    audio_events: list[tuple[Path, float, float]] = []
+    audio_events: list[tuple[Path, float, float]] = [(sfx_boom, 0.0, 0.72)]
     cursor = 0.0
     shown: list[SmsMessage] = []
 
@@ -570,12 +657,17 @@ def build_sms_video(
         if i > 0 and msg.speaker == "them":
             typing_png = frames_dir / f"sms_{i:02d}_typing.png"
             _render_sms_frame(script, shown, is_typing=True, show_cta=False).save(typing_png, format="PNG")
-            typing_dur = 0.35
+            typing_dur = 0.20
             frame_events.append((typing_png, typing_dur))
-            audio_events.append((sfx_typing, cursor + 0.03, 0.55))
+            audio_events.append((sfx_typing, cursor + 0.02, 0.55))
             cursor += typing_dur
 
         shown.append(msg)
+        is_twist = i == twist_idx
+        if is_twist:
+            twist_time_sec = cursor
+            audio_events.append((sfx_boom, cursor, 0.85))
+
         voice, rate, pitch, fallback_voice = _sms_voice_for_role(msg.speaker, script)
         line_mp3 = audio_dir / f"msg_{i:02d}_{msg.speaker}.mp3"
         v_dur, _ = synthesize_voiceover(
@@ -588,51 +680,65 @@ def build_sms_video(
             max_retries=2,
             min_pacing_sec=0.0,
             max_pacing_sec=999.0,
-            target_pacing_sec=2.6,
+            target_pacing_sec=2.0,
         )
         msg_png = frames_dir / f"sms_{i:02d}_msg.png"
-        _render_sms_frame(script, shown, is_typing=False, show_cta=False).save(msg_png, format="PNG")
-        event_dur = max(0.85, round(v_dur + 0.14, 3))
+        _render_sms_frame(
+            script,
+            shown,
+            is_typing=False,
+            show_cta=False,
+            highlight_last_twist=is_twist,
+        ).save(msg_png, format="PNG")
+        event_dur = max(0.68, round(v_dur + 0.06, 3))
         frame_events.append((msg_png, event_dur))
         audio_events.append((sfx_sent if msg.speaker == "me" else sfx_received, cursor, 0.52))
-        audio_events.append((line_mp3, cursor + 0.04, 1.0))
+        audio_events.append((line_mp3, cursor + 0.03, 1.0))
         cursor += event_dur
 
-    # Final polarizing debate CTA frame (guarantees 30.0s..46.0s target window)
+    # Snappy closing CTA frame (no artificial padding to 30s!)
     cta_mp3 = audio_dir / "cta_host.mp3"
-    cta_text = f"{script.story_question} Dis-le en commentaire !"
+    cta_text = "Qui a tort ? Dis-le en commentaire !"
     cta_dur, _ = synthesize_voiceover(
         text=cta_text,
         output_path=cta_mp3,
         voice="fr-FR-HenriNeural",
         fallback_voice="fr-BE-GerardNeural",
-        rate="+12%",
-        pitch="-6Hz",
+        rate="+20%",
+        pitch="-4Hz",
         max_retries=2,
         min_pacing_sec=0.0,
         max_pacing_sec=999.0,
-        target_pacing_sec=2.8,
+        target_pacing_sec=2.0,
     )
     cta_png = frames_dir / "sms_99_cta.png"
-    _render_sms_frame(script, shown, is_typing=False, show_cta=True).save(cta_png, format="PNG")
-    final_hold = max(2.2, round(cta_dur + 0.35, 3))
-    if cursor + final_hold < 30.5:
-        final_hold = round(30.5 - cursor, 3)
+    _render_sms_frame(script, shown, is_typing=False, show_cta=True, highlight_last_twist=False).save(cta_png, format="PNG")
+    final_hold = max(1.6, round(cta_dur + 0.25, 3))
+    if cursor + final_hold < 16.5:
+        final_hold = round(16.5 - cursor, 3)
     frame_events.append((cta_png, final_hold))
-    audio_events.append((sfx_received, cursor, 0.45))
-    audio_events.append((cta_mp3, cursor + 0.10, 1.0))
+    audio_events.append((sfx_received, cursor, 0.48))
+    audio_events.append((cta_mp3, cursor + 0.06, 1.0))
     total_dur = round(cursor + final_hold, 3)
 
-    # Save opaque preview frame (hook Message 1 visible) for cover & Story Quiz cards
+    # Fetch up to 4 real moving HD drama clips (Coverr x-api-key + Pixabay/Pexels fallbacks)
+    if bg_video_path is not None and bg_video_path.exists():
+        bg_clips = [bg_video_path]
+    else:
+        bg_clips = _fetch_action_bg_clips(work_dir, count=4)
+
+    # Save opaque preview frame (hook messages over real HD frame or midnight fallback) for cover & Story Quiz
     backdrop_png = _render_midnight_backdrop(work_dir / "midnight_bg.png")
+    preview_base_png = backdrop_png
+    if bg_clips:
+        extracted = work_dir / "cover_clip_frame.png"
+        if _extract_preview_bg_frame(bg_clips[0], extracted):
+            preview_base_png = extracted
     preview_bg = work_dir / "preview_bg.png"
-    with Image.open(backdrop_png).convert("RGBA") as base_img:
+    with Image.open(preview_base_png).convert("RGBA") as base_img:
         hook_overlay = _render_sms_frame(script, script.messages[:2], is_typing=False, show_cta=False)
         composed = Image.alpha_composite(base_img, hook_overlay).convert("RGB")
         composed.save(preview_bg, format="PNG")
-
-    # Optional Coverr HD video background
-    active_bg_video = bg_video_path if (bg_video_path and bg_video_path.exists()) else _try_fetch_coverr_backdrop(work_dir)
 
     # Build FFmpeg concat file for overlay frames (repeat last frame once per FFmpeg concat spec)
     concat_txt = work_dir / "overlay_concat.txt"
@@ -645,12 +751,12 @@ def build_sms_video(
     lines.append(f"file '{last_safe}'")
     concat_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # Mix all dialogue voices + pop SFX + suspense bed into normalized -14 LUFS master WAV
-    bgm_wav = work_dir / "bgm_sms.wav"
-    generate_suspense_bed(total_dur + 0.5, bgm_wav, seed=abs(hash(output_mp4.stem)) % 100_000, mood="suspense")
+    # Mix dialogue + booms + pop SFX + 128 BPM fast_tension beat normalized to -14 LUFS
+    bgm_wav = work_dir / "bgm_sms_fast.wav"
+    generate_suspense_bed(total_dur + 0.5, bgm_wav, seed=abs(hash(output_mp4.stem)) % 100_000, mood="fast_tension")
 
     mix_cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(bgm_wav)]
-    filter_parts: list[str] = [f"[0:a]aresample=48000,volume={BGM_VOLUME:.3f}[m0]"]
+    filter_parts: list[str] = [f"[0:a]aresample=48000,volume={BGM_VOLUME * 1.05:.3f}[m0]"]
     mix_labels = ["[m0]"]
     for idx_a, (ap, start_s, vol) in enumerate(audio_events, start=1):
         mix_cmd.extend(["-i", str(ap)])
@@ -684,34 +790,68 @@ def build_sms_video(
             str(master_wav),
         ]
     )
-    subprocess.run(mix_cmd, check=True, capture_output=True, text=True)
+    try:
+        subprocess.run(mix_cmd, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        logger.error("Erreur FFmpeg mix audio SMS : %s", (exc.stderr or "")[-800:])
+        raise
 
-    # Final H.264 1080x1920 30fps composite (dark blurred background + sharp SMS overlay + gold progress bar)
+    # Final H.264 1080x1920 30fps composite: multi-clip moving HD cuts + floating bubbles + hook/twist shake + crimson progress bar
     cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
-    if active_bg_video is not None:
-        cmd.extend(["-stream_loop", "-1", "-i", str(active_bg_video)])
+    vf_parts: list[str] = []
+    if bg_clips:
+        for cp in bg_clips:
+            cmd.extend(["-stream_loop", "-1", "-i", str(cp)])
+        ov_idx = len(bg_clips)
+        audio_idx = ov_idx + 1
+        seg_dur = round(total_dur / len(bg_clips) + 0.12, 3)
+        for k in range(len(bg_clips)):
+            vf_parts.append(
+                f"[{k}:v]trim=duration={seg_dur:.3f},setpts=PTS-STARTPTS,"
+                f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,"
+                f"crop={TARGET_WIDTH}:{TARGET_HEIGHT},fps={TARGET_FPS},"
+                f"eq=brightness=-0.08:contrast=1.10:saturation=1.16,setsar=1,format=rgba[c{k}]"
+            )
+        if len(bg_clips) > 1:
+            concat_in = "".join(f"[c{k}]" for k in range(len(bg_clips)))
+            vf_parts.append(f"{concat_in}concat=n={len(bg_clips)}:v=1:a=0[bg]")
+        else:
+            vf_parts.append("[c0]null[bg]")
     else:
         cmd.extend(["-loop", "1", "-i", str(backdrop_png)])
+        ov_idx = 1
+        audio_idx = 2
+        vf_parts.append(
+            f"[0:v]scale=1240:2204,crop={TARGET_WIDTH}:{TARGET_HEIGHT}:"
+            f"x='80+45*sin(t*0.9)':y='142+55*cos(t*0.7)',fps={TARGET_FPS},format=rgba[bg]"
+        )
+
     cmd.extend(["-f", "concat", "-safe", "0", "-i", str(concat_txt), "-i", str(master_wav)])
 
-    vf_complex = (
-        f"[0:v]scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,"
-        f"crop={TARGET_WIDTH}:{TARGET_HEIGHT},boxblur=16:4,eq=brightness=-0.28:saturation=0.9,"
-        f"fps={TARGET_FPS},format=rgba[bg];"
-        f"[1:v]fps={TARGET_FPS},format=rgba[ov];"
-        f"[bg][ov]overlay=0:0:shortest=1[comp];"
-        f"color=c=0xFFD700:s={TARGET_WIDTH}x8:r={TARGET_FPS}:d={total_dur:.3f},"
-        f"format=rgba,colorchannelmixer=aa=0.92[pbar];"
-        f"[comp][pbar]overlay=x='-w+(w*min(t/{total_dur:.3f},1))':y=0:shortest=1,format=yuv420p[vout]"
+    twist_s = max(1.0, twist_time_sec)
+    twist_e = twist_s + 0.26
+    vf_parts.extend(
+        [
+            f"[{ov_idx}:v]fps={TARGET_FPS},format=rgba[ov]",
+            "[bg][ov]overlay=0:0:shortest=1[comp0]",
+            (
+                f"[comp0]scale=1112:1976,crop={TARGET_WIDTH}:{TARGET_HEIGHT}:"
+                f"x='16+if(gt(between(t,0,0.22)+between(t,{twist_s:.3f},{twist_e:.3f}),0),14*sin(t*95),0)':"
+                f"y='28+if(gt(between(t,0,0.22)+between(t,{twist_s:.3f},{twist_e:.3f}),0),14*cos(t*115),0)'[comp]"
+            ),
+            f"color=c=0xFF2D55:s={TARGET_WIDTH}x10:r={TARGET_FPS}:d={total_dur:.3f},format=rgba,colorchannelmixer=aa=0.95[pbar]",
+            f"[comp][pbar]overlay=x='-w+(w*min(t/{total_dur:.3f},1))':y=0:shortest=1,format=yuv420p[vout]",
+        ]
     )
+
     cmd.extend(
         [
             "-filter_complex",
-            vf_complex,
+            ";".join(vf_parts),
             "-map",
             "[vout]",
             "-map",
-            "2:a:0",
+            f"{audio_idx}:a:0",
             "-t",
             f"{total_dur:.3f}",
             "-c:v",
@@ -737,6 +877,16 @@ def build_sms_video(
             str(output_mp4),
         ]
     )
-    logger.info("Assemblage vidéo SMS Drama (%d messages, %.1fs)...", len(script.messages), total_dur)
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    logger.info(
+        "Assemblage vidéo SMS Drama rapide (%d messages, %d clips HD, %.1fs, twist=%.1fs)...",
+        len(script.messages),
+        len(bg_clips),
+        total_dur,
+        twist_s,
+    )
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        logger.error("Erreur FFmpeg rendu vidéo SMS : %s", (exc.stderr or "")[-800:])
+        raise
     return output_mp4, total_dur, preview_bg

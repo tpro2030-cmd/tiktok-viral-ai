@@ -55,9 +55,9 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
         visual_style_suffix="rainy moody night city street bokeh background, vertical 9:16",
         character_guidance="Échange SMS hyper réaliste entre 2 personnes (homme/femme) sans artefact IA.",
         story_rules=(
-            "- **Conversation SMS style iMessage (10 à 13 messages courts)** : trahison, secret découvert, rupture, mensonge ou sacrifice.\n"
-            "- **Message 1 (0–2 s)** : balance direct une bombe émotionnelle (jamais 'Salut ça va ?').\n"
-            "- **Twist brutal à la fin** + question clivante qui force les commentaires (*« Qui a tort : LUI ou ELLE ? »*)."
+            "- **Conversation SMS style iMessage (7 à 8 messages ultra-courts)** : trahison, secret découvert, rupture, mensonge ou sacrifice.\n"
+            "- **Message 1 (0–1 s)** : claque émotionnelle immédiate (jamais 'Salut ça va ?').\n"
+            "- **Twist brutal sur les derniers messages** + question clivante qui force les commentaires (*« Qui a tort : LUI ou ELLE ? »*)."
         ),
         topic_prompt_rules=(
             "Propose 6 scénarios ultra-addictifs de **conversations SMS dramatiques** "
@@ -69,12 +69,12 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
             "fake text message betrayal story #shorts",
         ),
         tts_voice="fr-FR-DeniseNeural",
-        tts_rate="+8%",
+        tts_rate="+22%",
         tts_pitch="+6Hz",
-        bgm_mood="suspense",
+        bgm_mood="fast_tension",
         subtitle_accent_bgr="&H0000D7FF",
         default_hashtags=("#velox", "#sms", "#histoire", "#trahison", "#discussion", "#pourtoi"),
-        short_scenes_range=(10, 12),
+        short_scenes_range=(7, 8),
     ),
     FormatSpec(
         id="would_you_rather_5s",

@@ -151,13 +151,82 @@ def _generate_suspense_drone_bed(duration_sec: float, samples: list[float], detu
         samples[i] = drone + heartbeat
 
 
+def _generate_fast_tension_bed(duration_sec: float, samples: list[float], detune: float) -> None:
+    """Synthesize a driving 128 BPM dark thriller pulse (sub-kick + 8th hi-hats + staccato bass)."""
+    total_samples = len(samples)
+    two_pi = 2.0 * math.pi
+    inv_sr = 1.0 / SAMPLE_RATE
+    beat_sec = 60.0 / 128.0  # 0.46875s per beat
+    eighth_sec = beat_sec * 0.5
+    rng = random.Random(128)
+
+    # Punchy sub-kick on every beat (115 Hz -> 42 Hz pitch sweep over 0.14s)
+    kick_n = int(0.14 * SAMPLE_RATE)
+    t_beat = 0.0
+    while t_beat < duration_sec:
+        start_idx = int(round(t_beat * SAMPLE_RATE))
+        end_idx = min(total_samples, start_idx + kick_n)
+        phase = 0.0
+        for idx in range(start_idx, end_idx):
+            t = (idx - start_idx) * inv_sr
+            frac = t / 0.14
+            freq = 115.0 - 73.0 * (frac ** 0.55)
+            phase += two_pi * freq * inv_sr
+            env = min(1.0, t / 0.004) * math.exp(-t * 22.0)
+            samples[idx] += 0.58 * env * math.sin(phase)
+        t_beat += beat_sec
+
+    # Crisp high-passed 8th-note hi-hat tick
+    hat_n = int(0.035 * SAMPLE_RATE)
+    t_hat = 0.0
+    hat_idx = 0
+    while t_hat < duration_sec:
+        start_idx = int(round(t_hat * SAMPLE_RATE))
+        end_idx = min(total_samples, start_idx + hat_n)
+        gain = 0.16 if (hat_idx % 2 == 1) else 0.09
+        prev_w = 0.0
+        for idx in range(start_idx, end_idx):
+            t = (idx - start_idx) * inv_sr
+            w = rng.uniform(-1.0, 1.0)
+            hp = w - prev_w
+            prev_w = w
+            samples[idx] += gain * math.exp(-t * 95.0) * hp
+        t_hat += eighth_sec
+        hat_idx += 1
+
+    # Dark minor staccato synth bass stab cycling every 2 beats
+    bass_notes = (73.42, 87.31, 82.41, 69.30)  # D2, F2, E2, C#2
+    step_sec = beat_sec * 2.0
+    stab_n = int(0.32 * SAMPLE_RATE)
+    t_step = 0.0
+    step_idx = 0
+    while t_step < duration_sec:
+        freq = bass_notes[step_idx % len(bass_notes)] * detune
+        w1 = two_pi * freq * inv_sr
+        w2 = w1 * 2.0
+        w3 = w1 * 3.0
+        # Double stab on beat 0 and beat +1.5 within each 2-beat cell
+        for off in (0.0, beat_sec * 1.5):
+            if t_step + off >= duration_sec:
+                break
+            s_idx = int(round((t_step + off) * SAMPLE_RATE))
+            e_idx = min(total_samples, s_idx + stab_n)
+            for k in range(e_idx - s_idx):
+                t = k * inv_sr
+                env = min(1.0, t / 0.008) * math.exp(-t * 8.5)
+                sig = 0.62 * math.sin(k * w1) + 0.25 * math.sin(k * w2) + 0.13 * math.sin(k * w3)
+                samples[s_idx + k] += 0.34 * env * sig
+        t_step += step_sec
+        step_idx += 1
+
+
 def generate_suspense_bed(
     duration_sec: float,
     output_path: Path,
     seed: int = 42,
     mood: str = "emotional_piano",
 ) -> Path:
-    """Synthesize procedural cinema BGM matching `mood` ('emotional_piano' | 'upbeat' | 'suspense')."""
+    """Synthesize procedural cinema BGM matching `mood` ('emotional_piano' | 'upbeat' | 'suspense' | 'fast_tension')."""
     total_samples = max(1, int(round(duration_sec * SAMPLE_RATE)))
     samples = [0.0] * total_samples
 
@@ -168,6 +237,9 @@ def generate_suspense_bed(
     if active_mood == "upbeat":
         _generate_upbeat_bed(duration_sec, samples, detune)
         label_fr = "enjouée / pop rythmée"
+    elif active_mood == "fast_tension":
+        _generate_fast_tension_bed(duration_sec, samples, detune)
+        label_fr = "tension rythmée 128 BPM"
     elif active_mood == "suspense":
         _generate_suspense_drone_bed(duration_sec, samples, detune)
         label_fr = "suspense sombre"
@@ -219,8 +291,14 @@ def generate_suspense_bed(
         label_fr = "émotionnelle (piano feutré + pad)"
 
     # Smooth fade-in & fade-out
-    fade_in = min(total_samples, int((0.35 if active_mood == "upbeat" else 0.8) * SAMPLE_RATE))
-    fade_out = min(total_samples, int((1.0 if active_mood == "upbeat" else 1.8) * SAMPLE_RATE))
+    if active_mood == "fast_tension":
+        fade_in_sec, fade_out_sec = 0.15, 0.6
+    elif active_mood == "upbeat":
+        fade_in_sec, fade_out_sec = 0.35, 1.0
+    else:
+        fade_in_sec, fade_out_sec = 0.8, 1.8
+    fade_in = min(total_samples, int(fade_in_sec * SAMPLE_RATE))
+    fade_out = min(total_samples, int(fade_out_sec * SAMPLE_RATE))
     for i in range(fade_in):
         samples[i] *= i / max(1, fade_in)
     for i in range(fade_out):

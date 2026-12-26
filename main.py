@@ -517,12 +517,18 @@ def _produce_single_video(
         episode_recap = script.episode_recap
         cliffhanger = script.cliffhanger
 
-    # 6. QA validation via ffprobe
+    # 6. QA validation via ffprobe (fast punchy 15-34s window for native SMS & Dilemma formats)
+    if renderer in ("sms", "dilemma"):
+        qa_min_dur, qa_max_dur, qa_soft_max = 15.0, 34.0, 28.0
+    else:
+        qa_min_dur = float(profile["min_duration_sec"])
+        qa_max_dur = float(profile["max_duration_sec"])
+        qa_soft_max = float(profile["soft_max_warn_sec"])
     qa = check_video(
         mp4_path,
-        min_duration_sec=float(profile["min_duration_sec"]),
-        max_duration_sec=float(profile["max_duration_sec"]),
-        soft_max_warn_sec=float(profile["soft_max_warn_sec"]),
+        min_duration_sec=qa_min_dur,
+        max_duration_sec=qa_max_dur,
+        soft_max_warn_sec=qa_soft_max,
     )
     desc_path = OUTPUT_DIR / f"{prefix}_description.txt"
     if not qa.passed:

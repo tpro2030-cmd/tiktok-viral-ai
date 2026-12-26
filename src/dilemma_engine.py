@@ -31,6 +31,7 @@ from src.scriptwriter import _parse_json_lenient
 from src.sound_designer import generate_suspense_bed
 from src.topic_selector import Topic
 from src.tts_engine import synthesize_voiceover
+from src.visual_engine import _try_fetch_stock_video
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,11 @@ _HEAD_FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/Montserrat-Black.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+)
+
+_DILEMMA_BG_QUERIES: tuple[tuple[str, str], ...] = (
+    ("luxury sports car night", "money"),
+    ("couple sunset beach", "city night"),
 )
 
 
@@ -56,7 +62,7 @@ class DilemmaRound:
 
 @dataclass
 class DilemmaScript:
-    """Complete 3-round Split-Screen 5s Dilemma TikTok script."""
+    """Complete 3-round Split-Screen 3s Dilemma TikTok script."""
 
     topic: Topic
     intro_hook: str
@@ -101,17 +107,42 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def _write_tick_wav(out_wav: Path, sample_rate: int = 48000) -> Path:
-    """Crisp mechanical countdown tick SFX (pure Python WAV)."""
+def _write_boom_wav(out_wav: Path, sample_rate: int = 48000) -> Path:
+    """Crisp 0.45s sub-boom hook SFX (pure Python WAV)."""
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    dur = 0.45
+    total = int(sample_rate * dur)
+    samples: list[int] = []
+    phase = 0.0
+    for i in range(total):
+        t = i / sample_rate
+        freq = 92.0 * math.exp(-t * 4.0) + 36.0
+        phase += 2.0 * math.pi * freq / sample_rate
+        env = min(1.0, t / 0.006) * math.exp(-t * 5.2)
+        raw = math.sin(phase)
+        val = raw + 0.25 * math.tanh(2.2 * raw)
+        samples.append(max(-32767, min(32767, int(val * env * 27000))))
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return out_wav
+
+
+def _write_tick_wav(out_wav: Path, sample_rate: int = 48000, pitch_mult: float = 1.0) -> Path:
+    """Crisp mechanical countdown tick SFX with adjustable rising pitch (pure Python WAV)."""
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     dur = 0.09
     total = int(sample_rate * dur)
+    f1 = 1150.0 * pitch_mult
+    f2 = 2300.0 * pitch_mult
     samples = []
     for i in range(total):
         t = i / sample_rate
-        env = math.exp(-t * 58.0)
-        val = 0.8 * math.sin(2.0 * math.pi * 1150.0 * t) + 0.3 * math.sin(2.0 * math.pi * 2300.0 * t)
-        samples.append(max(-32767, min(32767, int(val * env * 22000))))
+        env = math.exp(-t * 56.0)
+        val = 0.8 * math.sin(2.0 * math.pi * f1 * t) + 0.3 * math.sin(2.0 * math.pi * f2 * t)
+        samples.append(max(-32767, min(32767, int(val * env * 23000))))
     with wave.open(str(out_wav), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
@@ -325,16 +356,44 @@ def _wrap_pixel_text(
     return lines
 
 
+def _fetch_dilemma_bg_clips(work_dir: Path) -> list[Path]:
+    """Fetch up to 2 moving HD clips (top red half & bottom blue half) via Coverr / Pixabay / Pexels."""
+    clips: list[Path] = []
+    used_stock_ids: set[str] = set()
+    disabled_providers: set[str] = set()
+    error_counts: dict[str, int] = {}
+
+    for idx, (primary_q, fallback_q) in enumerate(_DILEMMA_BG_QUERIES):
+        dst = work_dir / f"dilemma_bg_{idx}.mp4"
+        res = _try_fetch_stock_video(
+            stock_query=primary_q,
+            fallback_query=fallback_q,
+            mp4_path=dst,
+            used_stock_ids=used_stock_ids,
+            disabled_providers=disabled_providers,
+            error_counts=error_counts,
+        )
+        if res is not None:
+            clip_path, _meta = res
+            if clip_path.exists() and clip_path.stat().st_size > 50_000:
+                clips.append(clip_path)
+
+    logger.info("Fonds vidéo HD Dilemme chargés : %d clip(s) en mouvement.", len(clips))
+    return clips
+
+
 def _render_dilemma_frame(
     dilemma: DilemmaRound,
     total_rounds: int,
     countdown: int | None = None,
     reveal: bool = False,
     show_cta: bool = False,
-    countdown_total: int = 4,
+    countdown_total: int = 3,
+    translucent_bg: bool = False,
 ) -> Image.Image:
-    """Render a bold 1080x1920 Red vs Blue Split-Screen card inside TikTok safe margins."""
-    img = Image.new("RGB", (TARGET_WIDTH, TARGET_HEIGHT), (10, 12, 18))
+    """Render a bold 1080x1920 Red vs Blue Split-Screen card (translucent RGBA over moving clips or opaque RGB)."""
+    tint_alpha = 175 if translucent_bg else 255
+    img = Image.new("RGBA", (TARGET_WIDTH, TARGET_HEIGHT), (0, 0, 0, 0) if translucent_bg else (10, 12, 18, 255))
     draw = ImageDraw.Draw(img, "RGBA")
 
     # Top red gradient (y=0..952)
@@ -343,7 +402,7 @@ def _render_dilemma_frame(
         r = int(218 - 58 * f)
         g = int(34 + 14 * (1.0 - f))
         b = int(52 + 24 * f)
-        draw.rectangle((0, y, TARGET_WIDTH, y + 4), fill=(r, g, b, 255))
+        draw.rectangle((0, y, TARGET_WIDTH, y + 4), fill=(r, g, b, tint_alpha))
 
     # Bottom electric-blue gradient (y=968..1920)
     for y in range(968, TARGET_HEIGHT, 4):
@@ -351,9 +410,9 @@ def _render_dilemma_frame(
         r = int(14 + 12 * (1.0 - f))
         g = int(112 - 48 * f)
         b = int(242 - 72 * f)
-        draw.rectangle((0, y, TARGET_WIDTH, y + 4), fill=(r, g, b, 255))
+        draw.rectangle((0, y, TARGET_WIDTH, y + 4), fill=(r, g, b, tint_alpha))
 
-    # Dark center divider
+    # Opaque dark center divider
     draw.rectangle((0, 948, TARGET_WIDTH, 972), fill=(12, 14, 20, 255))
     if countdown is not None and countdown > 0:
         frac = max(0.0, min(1.0, countdown / float(max(1, countdown_total))))
@@ -367,14 +426,15 @@ def _render_dilemma_frame(
     cta_font = _load_font(40)
 
     # Top pill "DILEMME X/3"
-    draw.rounded_rectangle((330, 88, 750, 146), radius=29, fill=(10, 12, 18, 220))
+    draw.rounded_rectangle((330, 88, 750, 146), radius=29, fill=(10, 12, 18, 232))
     draw.text((540, 117), f"DILEMME {dilemma.index}/{total_rounds}", font=pill_font, fill=(255, 215, 0, 255), anchor="mm")
 
     # Option RED text centered in upper safe zone (y=240..720)
     red_lines = _wrap_pixel_text(draw, dilemma.option_red.upper(), opt_font, 860)[:4]
     ry = (450 if not reveal else 390) - (len(red_lines) * 66) // 2
     for ln in red_lines:
-        draw.text((540, ry + 4), ln, font=opt_font, fill=(0, 0, 0, 180), anchor="mm")
+        for ox, oy in ((-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)):
+            draw.text((540 + ox, ry + oy), ln, font=opt_font, fill=(0, 0, 0, 215), anchor="mm")
         draw.text((540, ry), ln, font=opt_font, fill=(255, 255, 255, 255), anchor="mm")
         ry += 68
 
@@ -382,16 +442,17 @@ def _render_dilemma_frame(
     blue_lines = _wrap_pixel_text(draw, dilemma.option_blue.upper(), opt_font, 860)[:4]
     by = (1250 if not reveal else 1190) - (len(blue_lines) * 66) // 2
     for ln in blue_lines:
-        draw.text((540, by + 4), ln, font=opt_font, fill=(0, 0, 0, 180), anchor="mm")
+        for ox, oy in ((-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)):
+            draw.text((540 + ox, by + oy), ln, font=opt_font, fill=(0, 0, 0, 215), anchor="mm")
         draw.text((540, by), ln, font=opt_font, fill=(255, 255, 255, 255), anchor="mm")
         by += 68
 
     # Huge percentage reveal badges
     if reveal:
         blue_pct = 100 - dilemma.red_pct
-        draw.rounded_rectangle((360, 620, 720, 748), radius=34, fill=(10, 12, 18, 210))
+        draw.rounded_rectangle((360, 620, 720, 748), radius=34, fill=(10, 12, 18, 228))
         draw.text((540, 684), f"{dilemma.red_pct}%", font=pct_font, fill=(255, 215, 0, 255), anchor="mm")
-        draw.rounded_rectangle((360, 1348, 720, 1476), radius=34, fill=(10, 12, 18, 210))
+        draw.rounded_rectangle((360, 1348, 720, 1476), radius=34, fill=(10, 12, 18, 228))
         draw.text((540, 1412), f"{blue_pct}%", font=pct_font, fill=(120, 240, 255, 255), anchor="mm")
 
     # Center circular badge: OU or countdown digit
@@ -404,19 +465,19 @@ def _render_dilemma_frame(
     draw.text((cx, cy + 4), badge_text, font=center_font, fill=(12, 14, 20, 255), anchor="mm")
 
     if show_cta:
-        draw.rounded_rectangle((86, 1500, 994, 1592), radius=30, fill=(255, 215, 0, 255))
+        draw.rounded_rectangle((86, 1500, 994, 1592), radius=30, fill=(255, 215, 0, 255), outline=(12, 14, 20, 255), width=4)
         draw.text((540, 1546), "ECRIS TES 3 CHOIX !", font=cta_font, fill=(12, 14, 20, 255), anchor="mm")
 
-    return img
+    return img if translucent_bg else img.convert("RGB")
 
 
 def build_dilemma_video(
     script: DilemmaScript,
     output_mp4: Path,
     work_dir: Path,
-    countdown_sec: int = 4,
+    countdown_sec: int = 3,
 ) -> tuple[Path, float, Path]:
-    """Assemble a complete 1080x1920 Split-Screen 5s Dilemma MP4 with countdown ticks, dings, and upbeat BGM."""
+    """Assemble a fast 22-28s 1080x1920 Split-Screen Dilemma MP4 over moving HD clips with 3s rising countdown."""
     work_dir.mkdir(parents=True, exist_ok=True)
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
     frames_dir = work_dir / "frames"
@@ -424,11 +485,19 @@ def build_dilemma_video(
     frames_dir.mkdir(parents=True, exist_ok=True)
     audio_dir.mkdir(parents=True, exist_ok=True)
 
-    tick_wav = _write_tick_wav(audio_dir / "tick.wav")
+    bg_clips = _fetch_dilemma_bg_clips(work_dir)
+    use_translucent = len(bg_clips) > 0
+
+    boom_wav = _write_boom_wav(audio_dir / "boom.wav")
     ding_wav = _write_ding_wav(audio_dir / "ding.wav")
+    pitch_steps = (1.0, 1.15, 1.32, 1.48)
+    tick_wavs: dict[int, Path] = {}
+    for digit in range(countdown_sec, 0, -1):
+        step_idx = min(len(pitch_steps) - 1, countdown_sec - digit)
+        tick_wavs[digit] = _write_tick_wav(audio_dir / f"tick_{digit}.wav", pitch_mult=pitch_steps[step_idx])
 
     frame_events: list[tuple[Path, float]] = []
-    audio_events: list[tuple[Path, float, float]] = []
+    audio_events: list[tuple[Path, float, float]] = [(boom_wav, 0.0, 0.72)]
     cursor = 0.0
 
     def _speak(label: str, text: str) -> tuple[Path, float]:
@@ -438,33 +507,60 @@ def build_dilemma_video(
             output_path=out_mp3,
             voice="fr-FR-HenriNeural",
             fallback_voice="fr-FR-RemyMultilingualNeural",
-            rate="+12%",
+            rate="+18%",
             pitch="+4Hz",
             max_retries=2,
             min_pacing_sec=0.0,
             max_pacing_sec=999.0,
-            target_pacing_sec=4.0,
+            target_pacing_sec=2.8,
         )
         return out_mp3, dur
+
+    # Opaque RGB preview image for cover & Story Quiz cards
+    cover_preview_png = work_dir / "dilemma_cover_bg.png"
+    _render_dilemma_frame(
+        script.rounds[0],
+        len(script.rounds),
+        countdown=None,
+        reveal=False,
+        countdown_total=countdown_sec,
+        translucent_bg=False,
+    ).save(cover_preview_png, format="PNG")
 
     # Intro hook over Round 1 card
     intro_mp3, intro_dur = _speak("intro", script.intro_hook)
     r1_png = frames_dir / "r1_prompt.png"
-    _render_dilemma_frame(script.rounds[0], len(script.rounds), countdown=None, reveal=False).save(r1_png, format="PNG")
-    frame_events.append((r1_png, round(intro_dur + 0.15, 3)))
+    _render_dilemma_frame(
+        script.rounds[0],
+        len(script.rounds),
+        countdown=None,
+        reveal=False,
+        countdown_total=countdown_sec,
+        translucent_bg=use_translucent,
+    ).save(r1_png, format="PNG")
+    intro_hold = round(intro_dur + 0.08, 3)
+    frame_events.append((r1_png, intro_hold))
     audio_events.append((intro_mp3, cursor, 1.0))
-    cursor += round(intro_dur + 0.15, 3)
+    cursor += intro_hold
 
     for r in script.rounds:
         p_mp3, p_dur = _speak(f"r{r.index}_prompt", r.spoken_prompt)
         p_png = frames_dir / f"r{r.index}_prompt.png"
         if not p_png.exists():
-            _render_dilemma_frame(r, len(script.rounds), countdown=None, reveal=False).save(p_png, format="PNG")
-        frame_events.append((p_png, round(p_dur + 0.18, 3)))
+            _render_dilemma_frame(
+                r,
+                len(script.rounds),
+                countdown=None,
+                reveal=False,
+                countdown_total=countdown_sec,
+                translucent_bg=use_translucent,
+            ).save(p_png, format="PNG")
+        p_hold = round(p_dur + 0.10, 3)
+        frame_events.append((p_png, p_hold))
         audio_events.append((p_mp3, cursor, 1.0))
-        cursor += round(p_dur + 0.18, 3)
+        cursor += p_hold
 
-        # Countdown 4..3..2..1 with mechanical tick SFX every 1.0s
+        # Rapid 3..2..1 countdown with rising-pitch mechanical ticks
         for digit in range(countdown_sec, 0, -1):
             c_png = frames_dir / f"r{r.index}_cd_{digit}.png"
             _render_dilemma_frame(
@@ -473,26 +569,35 @@ def build_dilemma_video(
                 countdown=digit,
                 reveal=False,
                 countdown_total=countdown_sec,
+                translucent_bg=use_translucent,
             ).save(c_png, format="PNG")
             frame_events.append((c_png, 1.0))
-            audio_events.append((tick_wav, cursor, 0.72))
+            audio_events.append((tick_wavs[digit], cursor, 0.78))
             cursor += 1.0
 
         # Percentage reveal with bright ding SFX
         rev_mp3, rev_dur = _speak(f"r{r.index}_reveal", r.spoken_reveal)
         is_last = r.index == len(script.rounds)
         rev_png = frames_dir / f"r{r.index}_reveal.png"
-        _render_dilemma_frame(r, len(script.rounds), countdown=None, reveal=True, show_cta=is_last).save(rev_png, format="PNG")
-        hold_rev = round(max(1.8, rev_dur + 0.3), 3)
+        _render_dilemma_frame(
+            r,
+            len(script.rounds),
+            countdown=None,
+            reveal=True,
+            show_cta=is_last,
+            countdown_total=countdown_sec,
+            translucent_bg=use_translucent,
+        ).save(rev_png, format="PNG")
+        hold_rev = round(max(1.4, rev_dur + 0.16), 3)
         frame_events.append((rev_png, hold_rev))
-        audio_events.append((ding_wav, cursor, 0.72))
-        audio_events.append((rev_mp3, cursor + 0.18, 1.0))
+        audio_events.append((ding_wav, cursor, 0.74))
+        audio_events.append((rev_mp3, cursor + 0.12, 1.0))
         cursor += hold_rev
 
-    # Outro CTA over final reveal card
+    # Snappy outro CTA over final reveal card
     outro_mp3, outro_dur = _speak("outro", script.outro_cta)
     final_png = frames_dir / f"r{script.rounds[-1].index}_reveal.png"
-    outro_hold = round(max(2.6, outro_dur + 0.5), 3)
+    outro_hold = round(max(1.8, outro_dur + 0.30), 3)
     frame_events.append((final_png, outro_hold))
     audio_events.append((outro_mp3, cursor, 1.0))
     total_dur = round(cursor + outro_hold, 3)
@@ -508,12 +613,12 @@ def build_dilemma_video(
     lines.append(f"file '{last_safe}'")
     concat_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # Mix upbeat BGM + host voices + tick/ding SFX normalized to -14 LUFS
+    # Mix upbeat BGM + host voices + boom + rising tick/ding SFX normalized to -14 LUFS
     bgm_wav = work_dir / "bgm_dilemma.wav"
     generate_suspense_bed(total_dur + 0.5, bgm_wav, seed=abs(hash(output_mp4.stem)) % 100_000, mood="upbeat")
 
     mix_cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(bgm_wav)]
-    filter_parts: list[str] = [f"[0:a]aresample=48000,volume={BGM_VOLUME * 0.9:.3f}[m0]"]
+    filter_parts: list[str] = [f"[0:a]aresample=48000,volume={BGM_VOLUME * 0.95:.3f}[m0]"]
     mix_labels = ["[m0]"]
     for idx_a, (ap, start_s, vol) in enumerate(audio_events, start=1):
         mix_cmd.extend(["-i", str(ap)])
@@ -547,58 +652,85 @@ def build_dilemma_video(
             str(master_wav),
         ]
     )
-    subprocess.run(mix_cmd, check=True, capture_output=True, text=True)
+    try:
+        subprocess.run(mix_cmd, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        logger.error("Erreur FFmpeg mix audio Dilemme : %s", (exc.stderr or "")[-800:])
+        raise
 
-    # Final H.264 1080x1920 30fps video
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-f",
-        "concat",
-        "-safe",
-        "0",
-        "-i",
-        str(concat_txt),
-        "-i",
-        str(master_wav),
-        "-filter_complex",
-        (
-            f"[0:v]scale={TARGET_WIDTH}:{TARGET_HEIGHT},fps={TARGET_FPS},format=rgba[bg];"
-            f"color=c=0xFFD700:s={TARGET_WIDTH}x8:r={TARGET_FPS}:d={total_dur:.3f},"
-            f"format=rgba,colorchannelmixer=aa=0.92[pbar];"
-            f"[bg][pbar]overlay=x='-w+(w*min(t/{total_dur:.3f},1))':y=0:shortest=1,format=yuv420p[vout]"
-        ),
-        "-map",
-        "[vout]",
-        "-map",
-        "1:a:0",
-        "-t",
-        f"{total_dur:.3f}",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "20",
-        "-pix_fmt",
-        "yuv420p",
-        "-r",
-        str(TARGET_FPS),
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-ar",
-        "48000",
-        "-ac",
-        "2",
-        "-movflags",
-        "+faststart",
-        str(output_mp4),
-    ]
-    logger.info("Assemblage vidéo Dilemme Split-Screen (%d rounds, %.1fs)...", len(script.rounds), total_dur)
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
-    return output_mp4, total_dur, r1_png
+    # Final H.264 1080x1920 30fps video (dual moving vstack clips under translucent Red/Blue tint!)
+    cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+    vf_parts: list[str] = []
+    if use_translucent:
+        top_clip = bg_clips[0]
+        bot_clip = bg_clips[1] if len(bg_clips) > 1 else bg_clips[0]
+        cmd.extend(["-stream_loop", "-1", "-i", str(top_clip), "-stream_loop", "-1", "-i", str(bot_clip)])
+        cmd.extend(["-f", "concat", "-safe", "0", "-i", str(concat_txt), "-i", str(master_wav)])
+        audio_idx = 3
+        half_h = TARGET_HEIGHT // 2
+        vf_parts.extend(
+            [
+                f"[0:v]scale={TARGET_WIDTH}:{half_h}:force_original_aspect_ratio=increase,crop={TARGET_WIDTH}:{half_h},fps={TARGET_FPS},setsar=1,format=rgba[topv]",
+                f"[1:v]scale={TARGET_WIDTH}:{half_h}:force_original_aspect_ratio=increase,crop={TARGET_WIDTH}:{half_h},fps={TARGET_FPS},setsar=1,format=rgba[botv]",
+                "[topv][botv]vstack=inputs=2[bgraw]",
+                "[2:v]fps=30,format=rgba[ov]",
+                "[bgraw][ov]overlay=0:0:shortest=1[bg]",
+            ]
+        )
+    else:
+        cmd.extend(["-f", "concat", "-safe", "0", "-i", str(concat_txt), "-i", str(master_wav)])
+        audio_idx = 1
+        vf_parts.append(f"[0:v]scale={TARGET_WIDTH}:{TARGET_HEIGHT},fps={TARGET_FPS},format=rgba[bg]")
+
+    vf_parts.extend(
+        [
+            f"color=c=0xFFD700:s={TARGET_WIDTH}x10:r={TARGET_FPS}:d={total_dur:.3f},format=rgba,colorchannelmixer=aa=0.95[pbar]",
+            f"[bg][pbar]overlay=x='-w+(w*min(t/{total_dur:.3f},1))':y=0:shortest=1,format=yuv420p[vout]",
+        ]
+    )
+
+    cmd.extend(
+        [
+            "-filter_complex",
+            ";".join(vf_parts),
+            "-map",
+            "[vout]",
+            "-map",
+            f"{audio_idx}:a:0",
+            "-t",
+            f"{total_dur:.3f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            str(TARGET_FPS),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-movflags",
+            "+faststart",
+            str(output_mp4),
+        ]
+    )
+    logger.info(
+        "Assemblage vidéo Dilemme Split-Screen rapide (%d rounds, %d clips HD, %.1fs)...",
+        len(script.rounds),
+        len(bg_clips),
+        total_dur,
+    )
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        logger.error("Erreur FFmpeg rendu vidéo Dilemme : %s", (exc.stderr or "")[-800:])
+        raise
+    return output_mp4, total_dur, cover_preview_png
