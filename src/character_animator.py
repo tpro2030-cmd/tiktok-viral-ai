@@ -590,16 +590,18 @@ def _animate_with_echomimic(
         data = _build_args_from_schema(
             ep,
             named_overrides=(
-                (("image", "img", "ref", "portrait", "face"), img_file),
-                (("audio", "wav", "voice", "sound"), aud_file),
+                (("uploaded_img", "image", "img", "ref", "portrait", "face"), img_file),
+                (("uploaded_audio", "audio", "wav", "voice", "sound"), aud_file),
                 (("width",), 512),
                 (("height",), 512),
-                (("step",), 6),
-                (("cfg", "guidance"), 1.0),
+                (("seed",), 420),
+                (("cfg", "guidance"), 2.5),
+                (("step",), 16),
+                (("sample_rate",), 16000),
                 (("fps",), 24),
-                (("seed",), 42),
+                (("device",), "cuda"),
             ),
-            fallback_positional=(img_file, aud_file),
+            fallback_positional=(img_file, aud_file, 512, 512, 1200, 420, 0.1, 0.5, 12, 3, 2.5, 16, 16000, 24, "cuda"),
         )
         out = sp.call_endpoint(ep["api_name"], data, fn_index=ep["fn_index"])
         return sp.download_output_video(out, out_mp4)
@@ -626,15 +628,16 @@ def _animate_with_sadtalker(
             ep,
             named_overrides=(
                 (("source", "image", "img", "portrait"), img_file),
-                (("driven", "audio", "wav", "voice"), aud_file),
+                (("input audio", "driven", "audio", "wav", "voice"), aud_file),
                 (("preprocess",), "full"),
                 (("still",), False),
                 (("enhancer", "gfpgan"), False),
-                (("size", "resolution"), 256),
-                (("pose",), 0),
+                (("batch size", "batch"), 2),
+                (("face model resolution", "resolution"), 256),
+                (("pose style", "pose"), 0),
                 (("expression",), 1.0),
             ),
-            fallback_positional=(img_file, aud_file, "full", False, False, 0, 256, 1.0),
+            fallback_positional=(img_file, aud_file, "full", False, False, 2, 256, 0),
         )
         out = sp.call_endpoint(ep["api_name"], data, fn_index=ep["fn_index"])
         return sp.download_output_video(out, out_mp4)
@@ -649,6 +652,7 @@ def _animate_with_wan_i2v(
 ) -> Path:
     """Image-to-video full-scene animation via zerogpu-aoti/wan2-2-fp8da-aoti-faster."""
     clamped_dur = max(2.0, min(5.0, round(duration_sec, 1)))
+    neg_prompt = "static image, blurry, distorted mouth, watermark, text, low quality"
     with PinnedGradioSpace(SPACE_WAN_I2V, hf_token=hf_token, timeout_sec=260.0) as sp:
         sp.connect()
         ep = sp.find_endpoint(("generate_video", "generate"), require_audio_or_image=True)
@@ -659,16 +663,16 @@ def _animate_with_wan_i2v(
             ep,
             named_overrides=(
                 (("input_image", "image", "img"), img_file),
-                (("negative",), "static image, blurry, distorted mouth, watermark, text, low quality"),
+                (("negative",), neg_prompt),
                 (("prompt",), motion_prompt),
                 (("step",), 6),
                 (("duration",), clamped_dur),
-                (("guidance_scale_2",), 1.0),
-                (("guidance",), 1.0),
+                (("guidance_scale_2",), 1),
+                (("guidance",), 1),
                 (("randomize",), False),
                 (("seed",), 42),
             ),
-            fallback_positional=(img_file, motion_prompt, 6, "", clamped_dur, 1.0, 1.0, 42, False),
+            fallback_positional=(img_file, motion_prompt, 6, neg_prompt, clamped_dur, 1, 1, 42, False),
         )
         out = sp.call_endpoint(ep["api_name"], data, fn_index=ep["fn_index"])
         return sp.download_output_video(out, out_mp4)
@@ -693,9 +697,9 @@ def _animate_with_ltx23(
             ep,
             named_overrides=(
                 (("input_image", "image", "img"), img_file),
+                (("enhance",), False),
                 (("prompt",), motion_prompt),
                 (("duration",), clamped_dur),
-                (("enhance",), False),
                 (("randomize",), False),
                 (("seed",), 42),
                 (("height",), 768),
