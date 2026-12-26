@@ -13,6 +13,7 @@ from pathlib import Path
 
 from src.analytics_engine import (
     build_optimization_brief,
+    detect_new_milestone_alert,
     format_daily_digest,
     save_analytics,
     sync_tiktok_analytics,
@@ -23,6 +24,7 @@ from src.config import (
     DURATION_PROFILES,
     GEMINI_API_KEY,
     HISTORY_FILE,
+    LAB_FORMAT,
     OUTPUT_DIR,
     PENDING_STORY_FILE,
     STORIES_DIR,
@@ -34,8 +36,10 @@ from src.config import (
     WORK_DIR,
     resolve_video_format,
 )
+from src.format_lab import FormatSpec, choose_format_for_run
 from src.notifier import (
     send_analytics_digest,
+    send_breakout_alert,
     send_caption_notification,
     send_story_image_notification,
 )
@@ -76,10 +80,13 @@ def _write_description_file(
     hashtags: list[str],
     duration_sec: float,
     publish_note: str,
+    format_name: str = "",
 ) -> Path:
     hashtags_line = " ".join(hashtags)
+    fmt_line = f"FORMAT LAB : {format_name}\n" if format_name else ""
     content = (
         f"CHAÎNE : {CHANNEL_NAME}\n"
+        f"{fmt_line}"
         f"CATÉGORIE : {topic.category}\n"
         f"TITRE : {topic.title}\n"
         f"TITRE COUVERTURE : {cover_title}\n"
@@ -103,6 +110,7 @@ def _append_github_step_summary(
     hashtags: list[str],
     duration_sec: float,
     publish_note: str,
+    format_name: str = "",
 ) -> None:
     """Append a 1-click copyable TikTok caption & hashtags block to GitHub Actions Summary."""
     summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
@@ -110,9 +118,10 @@ def _append_github_step_summary(
         return
 
     hashtags_line = " ".join(hashtags)
+    fmt_badge = f" · **Format :** {format_name}" if format_name else ""
     block = (
         f"### Vidéo #{video_idx} — {topic.title}\n\n"
-        f"- **Catégorie :** {topic.category} · **Durée :** {duration_sec:.1f} s · **Couverture :** `{cover_title}`\n"
+        f"- **Catégorie :** {topic.category}{fmt_badge} · **Durée :** {duration_sec:.1f} s · **Couverture :** `{cover_title}`\n"
         f"- **Statut :** {publish_note}\n\n"
         f"**Description + hashtags (prêt à copier) :**\n\n"
         f"```text\n"
@@ -190,12 +199,14 @@ def _produce_single_video(
     privacy_level: str,
     video_format: str = "long",
     optimization_block: str = "",
+    format_spec: FormatSpec | None = None,
 ) -> tuple[bool, Path | None, str]:
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     prefix = f"velox_{date_tag}_{video_idx:02d}_{topic.slug[:40]}"
     job_work_dir = WORK_DIR / prefix
     job_work_dir.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    format_label = format_spec.name if format_spec else str(profile["label"])
 
     logger.info("=" * 72)
     logger.info(
@@ -203,26 +214,39 @@ def _produce_single_video(
         CHANNEL_NAME.upper(),
         video_idx,
         topic.category,
-        profile["label"],
+        format_label,
         topic.title,
     )
     logger.info("Source : %s", topic.source_url)
     logger.info("=" * 72)
 
-    # 1. Scriptwriting (gemini-3.5-flash-lite, short 35-42s or long 61-65s profile)
-    script = generate_script(topic, video_format=video_format, optimization_block=optimization_block)
+    # 1. Scriptwriting (gemini-3.5-flash-lite, calibrated to active Viral Lab format)
+    script = generate_script(
+        topic,
+        video_format=video_format,
+        optimization_block=optimization_block,
+        format_spec=format_spec,
+    )
 
-    # 2. Expressive French TTS + native WordBoundary timestamps (edge-tts)
+    # 2. Expressive French TTS matching the active Viral Lab format
     audio_path = job_work_dir / "narration.mp3"
     tts_min = float(profile["tts_min_pacing_sec"])
     tts_max = float(profile["tts_max_pacing_sec"])
     tts_target = float(profile["tts_target_sec"])
+    tts_kwargs: dict[str, object] = {
+        "min_pacing_sec": tts_min,
+        "max_pacing_sec": tts_max,
+        "target_pacing_sec": tts_target,
+    }
+    if format_spec is not None:
+        tts_kwargs["voice"] = format_spec.tts_voice
+        tts_kwargs["rate"] = format_spec.tts_rate
+        tts_kwargs["pitch"] = format_spec.tts_pitch
+
     audio_duration, word_timings = synthesize_voiceover(
         script.full_narration,
         audio_path,
-        min_pacing_sec=tts_min,
-        max_pacing_sec=tts_max,
-        target_pacing_sec=tts_target,
+        **tts_kwargs,  # type: ignore[arg-type]
     )
 
     # Keep strictly inside the active format window
@@ -232,13 +256,12 @@ def _produce_single_video(
             audio_duration,
             video_format=video_format,
             optimization_block=optimization_block,
+            format_spec=format_spec,
         )
         audio_duration, word_timings = synthesize_voiceover(
             script.full_narration,
             audio_path,
-            min_pacing_sec=tts_min,
-            max_pacing_sec=tts_max,
-            target_pacing_sec=tts_target,
+            **tts_kwargs,  # type: ignore[arg-type]
         )
     elif audio_duration > float(profile["trim_trigger_sec"]):
         script = trim_script_for_duration(
@@ -246,13 +269,12 @@ def _produce_single_video(
             audio_duration,
             video_format=video_format,
             optimization_block=optimization_block,
+            format_spec=format_spec,
         )
         audio_duration, word_timings = synthesize_voiceover(
             script.full_narration,
             audio_path,
-            min_pacing_sec=tts_min,
-            max_pacing_sec=tts_max,
-            target_pacing_sec=tts_target,
+            **tts_kwargs,  # type: ignore[arg-type]
         )
 
     tail_pad_sec = TAIL_PAD_SEC
@@ -266,9 +288,10 @@ def _produce_single_video(
             video_format,
         )
 
-    # 3. Watermark-free 1080x2120 visuals (Coverr HD priority + Pollinations AI fallback), cover & Story Quiz
+    # 3. Visuals matching format (Coverr HD for live-action vs stylized 3D/Anime AI PNGs) + cover + Story Quiz
     scenes_dir = job_work_dir / "scenes"
-    scene_images = generate_scene_images(script.scenes, topic, scenes_dir)
+    prefer_stock = format_spec.prefer_stock_video if format_spec is not None else True
+    scene_images = generate_scene_images(script.scenes, topic, scenes_dir, prefer_stock_video=prefer_stock)
     bg_img = _pick_image_background(scene_images)
     cover_path = OUTPUT_DIR / f"{prefix}_cover.png"
     generate_cover(
@@ -291,20 +314,23 @@ def _produce_single_video(
     except Exception as exc:
         logger.warning("Impossible de générer la carte Story (%s).", type(exc).__name__)
 
-    # 4. Dynamic Montserrat-Black ASS subtitles + frame-0 thumbnail title + follow CTA banner
+    # 4. Dynamic Montserrat-Black ASS subtitles + format badge & signature accent color
     ass_path = job_work_dir / "subtitles.ass"
     episode_number = len(history) + 1
-    generate_ass_subtitles(
-        word_timings,
-        ass_path,
-        cover_title=script.cover_title,
-        episode_number=episode_number,
-        total_duration=audio_duration + tail_pad_sec,
-    )
+    sub_kwargs: dict[str, object] = {
+        "cover_title": script.cover_title,
+        "episode_number": episode_number,
+        "total_duration": audio_duration + tail_pad_sec,
+    }
+    if format_spec is not None:
+        sub_kwargs["badge_prefix"] = format_spec.badge_prefix
+        sub_kwargs["accent_color_bgr"] = format_spec.subtitle_accent_bgr
+    generate_ass_subtitles(word_timings, ass_path, **sub_kwargs)  # type: ignore[arg-type]
 
-    # 5. FFmpeg assembly (crop 1080x2120->1080x1920, Ken Burns, xfade, ASS fontsdir, -14 LUFS)
+    # 5. FFmpeg assembly with format-matched BGM mood
     scene_durations = allocate_scene_durations(script.scenes, audio_duration)
     mp4_path = OUTPUT_DIR / f"{prefix}.mp4"
+    bgm_mood = format_spec.bgm_mood if format_spec is not None else "emotional_piano"
     build_video(
         scene_images=scene_images,
         scene_base_durations=scene_durations,
@@ -313,6 +339,7 @@ def _produce_single_video(
         output_mp4_path=mp4_path,
         work_dir=job_work_dir / "render",
         tail_pad_sec=tail_pad_sec,
+        bgm_mood=bgm_mood,
     )
 
     # 6. QA validation via ffprobe
@@ -332,11 +359,17 @@ def _produce_single_video(
             script.hashtags,
             audio_duration,
             f"QA ÉCHOUÉ : {'; '.join(qa.errors)}",
+            format_name=format_label,
         )
         return False, mp4_path, f"QA échoué : {'; '.join(qa.errors)}"
 
-    # Persist topic to history.json only after passing QA
-    record_topic(topic, history=history, history_path=HISTORY_FILE)
+    # Persist topic + format_id to history.json only after passing QA
+    record_topic(
+        topic,
+        history=history,
+        history_path=HISTORY_FILE,
+        format_id=format_spec.id if format_spec is not None else "",
+    )
 
     # 7. TikTok Content Posting API v2 (OAuth refresh -> Direct Post -> Inbox Draft fallback)
     caption = f"{script.tiktok_description}\n{' '.join(script.hashtags)}".strip()
@@ -360,6 +393,7 @@ def _produce_single_video(
         script.hashtags,
         qa.duration,
         pub_status,
+        format_name=format_label,
     )
     _append_github_step_summary(
         video_idx=video_idx,
@@ -369,6 +403,7 @@ def _produce_single_video(
         hashtags=script.hashtags,
         duration_sec=qa.duration,
         publish_note=pub_status,
+        format_name=format_label,
     )
     send_caption_notification(
         title=topic.title,
@@ -393,7 +428,7 @@ def _produce_single_video(
         except Exception as exc:
             logger.warning("Erreur préparation notification Story (%s).", type(exc).__name__)
 
-    return True, mp4_path, f"{qa.duration:.1f}s | {qa.width}x{qa.height} | {qa.file_size_mb:.2f} Mo | {pub_status}"
+    return True, mp4_path, f"{qa.duration:.1f}s | {qa.width}x{qa.height} | {qa.file_size_mb:.2f} Mo | {format_label} | {pub_status}"
 
 
 def parse_args() -> argparse.Namespace:
@@ -409,7 +444,13 @@ def parse_args() -> argparse.Namespace:
         type=str,
         choices=("auto", "short", "long"),
         default=VIDEO_FORMAT if VIDEO_FORMAT in ("auto", "short", "long") else "auto",
-        help="Format vidéo (auto = 2 courtes 35-42s midi/18h + 1 longue 61-65s soir).",
+        help="Format durée (auto = court en exploration, puis mix 2 courtes + 1 longue).",
+    )
+    parser.add_argument(
+        "--lab-format",
+        type=str,
+        default=LAB_FORMAT,
+        help="Format créatif Viral Lab (auto ou id précis : talking_fruits_3d, anime_story, etc.).",
     )
     parser.add_argument(
         "--skip-publish",
@@ -429,19 +470,8 @@ def main() -> int:
     args = parse_args()
     target_count = max(1, args.count)
     privacy_level = (args.privacy_level or "SELF_ONLY").strip().upper()
-    active_format = resolve_video_format(args.format)
-    profile = DURATION_PROFILES[active_format]
     date_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
 
-    logger.info(
-        "Démarrage %s — %d vidéo(s) | format=%s (%s) | privacy=%s | date=%s",
-        CHANNEL_NAME,
-        target_count,
-        active_format,
-        profile["label"],
-        privacy_level,
-        date_tag,
-    )
     _check_prerequisites()
 
     if WORK_DIR.exists():
@@ -451,15 +481,58 @@ def main() -> int:
     if PENDING_STORY_FILE.exists():
         PENDING_STORY_FILE.unlink(missing_ok=True)
 
-    # 0. TikTok Display API analytics sync & AI auto-optimization brief (graceful if scopes pending)
+    # 0. TikTok Display API analytics sync, breakout alerts & Viral Lab format selection
     analytics_data = sync_tiktok_analytics(ANALYTICS_FILE, HISTORY_FILE)
+    milestone = detect_new_milestone_alert(analytics_data)
+    if milestone is not None:
+        m_key, m_title, m_body = milestone
+        if send_breakout_alert(m_title, m_body):
+            analytics_data.setdefault("alerted_milestones", []).append(m_key)
+            save_analytics(analytics_data, ANALYTICS_FILE)
+
+    history = load_history(HISTORY_FILE)
+    format_spec, lab_state = choose_format_for_run(
+        analytics_data,
+        history,
+        forced_format=args.lab_format,
+    )
+    logger.info(
+        "VIRAL LAB [%s] → Format sélectionné : %s (%s) | %s",
+        lab_state["mode"].upper(),
+        format_spec.name,
+        format_spec.id,
+        lab_state["reason"],
+    )
+
+    # In explore mode with auto duration, stay on punchy short format until a format hits 1 000 views
+    if args.format == "auto" and lab_state["mode"] == "explore":
+        active_format = "short"
+    else:
+        active_format = resolve_video_format(args.format)
+    profile = DURATION_PROFILES[active_format]
+
+    logger.info(
+        "Démarrage %s — %d vidéo(s) | lab=%s | durée=%s (%s) | privacy=%s | date=%s",
+        CHANNEL_NAME,
+        target_count,
+        format_spec.id,
+        active_format,
+        profile["label"],
+        privacy_level,
+        date_tag,
+    )
+
     opt_brief = build_optimization_brief(ANALYTICS_FILE)
     if opt_brief.get("has_data"):
         logger.info("Auto-optimisation Velox active : %s", opt_brief.get("summary_line", ""))
 
-    # Global viral topic sourcing + deduplication
-    topics = select_topics(count=target_count, history_path=HISTORY_FILE, optimization_brief=opt_brief)
-    history = load_history(HISTORY_FILE)
+    # Topic sourcing tailored to the selected Viral Lab format + deduplication
+    topics = select_topics(
+        count=target_count,
+        history_path=HISTORY_FILE,
+        optimization_brief=opt_brief,
+        format_spec=format_spec,
+    )
 
     summary: list[tuple[int, str, bool, str]] = []
     successes = 0
@@ -474,6 +547,7 @@ def main() -> int:
                 privacy_level=privacy_level,
                 video_format=active_format,
                 optimization_block=str(opt_brief.get("prompt_block", "") or ""),
+                format_spec=format_spec,
             )
             summary.append((idx, topic.title, ok, note))
             if ok:

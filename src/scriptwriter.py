@@ -89,7 +89,17 @@ def _count_words(text: str) -> int:
     return len(re.findall(r"[\w'’-]+", text))
 
 
-def _normalize_hashtags(tags: list[str]) -> list[str]:
+DEFAULT_EMOTIONAL_TAGS: tuple[str, ...] = (
+    "#velox",
+    "#histoiredevie",
+    "#emotion",
+    "#rupture",
+    "#veritedevie",
+    "#pourtoi",
+)
+
+
+def _normalize_hashtags(tags: list[str], default_tags: tuple[str, ...] = DEFAULT_EMOTIONAL_TAGS) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
     for raw in tags:
@@ -102,26 +112,47 @@ def _normalize_hashtags(tags: list[str]) -> list[str]:
         if key not in seen:
             seen.add(key)
             result.append(tag)
-    for default_tag in ("#velox", "#histoiredevie", "#emotion", "#rupture", "#veritedevie", "#pourtoi"):
+    for default_tag in default_tags:
         if len(result) >= 6:
             break
-        if default_tag not in seen:
-            seen.add(default_tag)
+        if default_tag.lower() not in seen:
+            seen.add(default_tag.lower())
             result.append(default_tag)
     return result[:10]
 
 
-def _ensure_prompt_style(prompt: str) -> str:
-    cleaned = _FORBIDDEN_STYLE_RE.sub("", prompt)
+def _ensure_prompt_style(
+    prompt: str,
+    *,
+    style_suffix: str = PHOTOREALISTIC_STYLE,
+    forbid_illustration: bool = True,
+) -> str:
+    cleaned = _FORBIDDEN_STYLE_RE.sub("", prompt) if forbid_illustration else prompt
     cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.")
     if not cleaned:
-        return PHOTOREALISTIC_STYLE
+        return style_suffix
 
     lower = cleaned.lower()
-    additions: list[str] = []
+    if not forbid_illustration:
+        additions: list[str] = []
+        if "no text" not in lower:
+            additions.append("no text")
+        if "no watermark" not in lower:
+            additions.append("no watermark")
+        if "9:16" not in lower:
+            additions.append("vertical 9:16 composition")
+        # Append full art-direction suffix if key phrase missing
+        anchor = style_suffix.split(",")[0].strip().lower()
+        if anchor and anchor not in lower:
+            return f"{cleaned}, {style_suffix}"
+        if additions:
+            return f"{cleaned}, {', '.join(additions)}"
+        return cleaned
+
+    additions = []
     if "live-action film still" not in lower:
-        additions.append(PHOTOREALISTIC_STYLE)
+        additions.append(style_suffix)
     else:
         for req in ("real human actor", "shot on 35mm lens", "warm moody cinematic lighting", "hyper-detailed", "8k", "9:16", "no text", "no watermark"):
             if req not in lower:
@@ -137,12 +168,16 @@ def _parse_script_payload(
     *,
     max_scenes: int = 16,
     min_target_scenes: int = 14,
+    format_spec: object = None,
 ) -> VideoScript:
     raw_scenes = payload.get("scenes", [])
     if not isinstance(raw_scenes, list) or len(raw_scenes) < 5:
         count = len(raw_scenes) if isinstance(raw_scenes, list) else 0
         raise ValueError(f"Nombre de scènes insuffisant dans la réponse Gemini ({count}).")
 
+    style_suffix = str(getattr(format_spec, "visual_style_suffix", "") or PHOTOREALISTIC_STYLE)
+    forbid_illus = bool(getattr(format_spec, "forbid_illustration", True)) if format_spec is not None else True
+    default_tags = tuple(getattr(format_spec, "default_hashtags", DEFAULT_EMOTIONAL_TAGS)) if format_spec is not None else DEFAULT_EMOTIONAL_TAGS
     character_bible = str(payload.get("character_bible", "") or "").strip()
 
     scenes: list[Scene] = []
@@ -154,13 +189,19 @@ def _parse_script_payload(
         if raw_prompt:
             if character_bible and len(raw_prompt) < 40:
                 raw_prompt = f"{character_bible}, {raw_prompt}"
-            visual_prompt = _ensure_prompt_style(raw_prompt)
+            visual_prompt = _ensure_prompt_style(
+                raw_prompt,
+                style_suffix=style_suffix,
+                forbid_illustration=forbid_illus,
+            )
         elif character_bible:
             visual_prompt = _ensure_prompt_style(
-                f"{character_bible}, cinematic emotional scene illustrating {topic.title}"
+                f"{character_bible}, cinematic scene illustrating {topic.title}",
+                style_suffix=style_suffix,
+                forbid_illustration=forbid_illus,
             )
         else:
-            visual_prompt = f"Emotional live-action cinema scene illustrating {topic.title}, {PHOTOREALISTIC_STYLE}"
+            visual_prompt = f"Cinematic scene illustrating {topic.title}, {style_suffix}"
         wiki_query = str(item.get("wikimedia_query", "") or topic.title).strip()
         stock_query = str(item.get("stock_video_query", "") or wiki_query).strip()
         if not narration:
@@ -182,11 +223,14 @@ def _parse_script_payload(
 
     full_narration = " ".join(scene.narration for scene in scenes)
     cover_title = str(payload.get("cover_title", topic.title)).strip()
-    cover_subtitle = str(payload.get("cover_subtitle", "C'EST COMPLETEMENT FOU")).strip()
+    cover_subtitle = str(payload.get("cover_subtitle", "REGARDE JUSQU'A LA FIN")).strip()
     tiktok_description = str(
-        payload.get("tiktok_description", f"{topic.title}. Tu te reconnais ?")
+        payload.get("tiktok_description", f"{topic.title}. Tu en penses quoi ?")
     ).strip()
-    hashtags = _normalize_hashtags(payload.get("hashtags", []) if isinstance(payload.get("hashtags"), list) else [])
+    hashtags = _normalize_hashtags(
+        payload.get("hashtags", []) if isinstance(payload.get("hashtags"), list) else [],
+        default_tags=default_tags,
+    )
     if hashtags and tiktok_description:
         tag_set = {t.lower() for t in hashtags}
         desc_tokens = tiktok_description.split()
@@ -255,15 +299,85 @@ def _build_base_prompt(
     expand_note: str = "",
     video_format: str = "long",
     optimization_block: str = "",
+    format_spec: object = None,
 ) -> str:
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     words_label = target_words or f"{profile['min_words']} à {profile['max_words']}"
     dur_min = int(float(profile["target_min_duration_sec"]))
     dur_max = int(float(profile["target_max_duration_sec"]))
-    min_sc = int(profile["min_scenes"])
-    max_sc = int(profile["max_scenes"])
+    if format_spec is not None and video_format == "short":
+        min_sc, max_sc = format_spec.short_scenes_range
+    else:
+        min_sc = int(profile["min_scenes"])
+        max_sc = int(profile["max_scenes"])
     format_tag = "format court ultra-nerveux" if video_format == "short" else "format monétisable TikTok > 1 minute"
     opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
+
+    if format_spec is not None:
+        style_suffix = str(format_spec.visual_style_suffix)
+        style_ban = (
+            "INTERDICTION du style dessin, cartoon, anime ou peinture."
+            if format_spec.forbid_illustration
+            else f"Respecte STRICTEMENT le style visuel du format (`{format_spec.name}`) : ne retombe PAS en photo réaliste classique."
+        )
+        tags_example = ", ".join(f'"{t}"' for t in format_spec.default_hashtags[:3])
+        return f"""Tu es le scénariste créatif du **Velox Viral Lab** (chaîne TikTok « {CHANNEL_NAME} »).
+FORMAT ACTUEL : **{format_spec.name}** ({format_spec.category}).
+Objectif : créer une vidéo **captivante, originale et ultra-partageable** dès la 1re seconde !
+
+CATÉGORIE : {topic.category}
+SUJET : {topic.title}
+ACCROCHE / ANGLE : {topic.angle}
+CONCEPT & DÉTAILS :
+{topic.context_facts}
+{opt_section}
+{expand_note}
+
+RÈGLES DU FORMAT ({format_spec.name}) :
+{format_spec.story_rules}
+- Zéro ton robotique, scolaire ou « Bonjour ». Phrases courtes, rythme vivant, pauses naturelles avec `...`, ponctuation expressive (`!`, `?`).
+
+EXIGENCES TECHNIQUES STRICTES :
+1. Durée parlée cible (voix `{format_spec.tts_rate}`) : **{dur_min} à {dur_max} secondes** ({format_tag}) → total STRICT de **{words_label} mots**.
+2. Découpage en **{min_sc} à {max_sc} scènes** dynamiques ({profile['sec_per_scene']} secondes par plan).
+3. **`character_bible` (cohérence visuelle) :** {format_spec.character_guidance}
+4. Pour chaque scène :
+   - `narration` : texte EXACT lu par la voix off en français ({profile['words_per_scene']} mots par scène). Zéro didascalie, zéro crochet `[...]`, zéro emoji.
+   - `visual_prompt` : prompt visuel en ANGLAIS ultra-détaillé, synchronisé avec la phrase, incluant exactement : `{style_suffix}`. {style_ban}
+   - `wikimedia_query` : 2 à 4 mots-clés en anglais.
+   - `stock_video_query` : 2 à 3 mots-clés simples en ANGLAIS pour recherche vidéo verticale HD.
+5. Métadonnées TikTok optimisées :
+   - `cover_title` : **2 à 4 mots chocs ultra-courts (max 24 caractères)** en français, ultra-lisibles en miniature.
+   - `cover_subtitle` : 4 à 7 mots intriguants en français.
+   - `tiktok_description` : 1 à 2 phrases virales + question qui déclenche les commentaires (ne mets PAS de hashtags ici).
+   - `hashtags` : 6 à 9 hashtags français pertinents commençant par `#` (inclure `#velox`).
+6. Story interactive TikTok (`story_quiz`, zéro emoji) :
+   - `question` : question courte, clivante ou intrigante liée à la vidéo (max 65 caractères, en français).
+   - `option_a` : choix A court (max 22 caractères).
+   - `option_b` : choix B court (max 22 caractères).
+
+Réponds UNIQUEMENT en JSON valide respectant cette structure exacte :
+{{
+  "character_bible": "...",
+  "cover_title": "...",
+  "cover_subtitle": "...",
+  "scenes": [
+    {{
+      "narration": "...",
+      "visual_prompt": "...",
+      "wikimedia_query": "...",
+      "stock_video_query": "..."
+    }}
+  ],
+  "tiktok_description": "...",
+  "hashtags": [{tags_example}],
+  "story_quiz": {{
+    "question": "...",
+    "option_a": "...",
+    "option_b": "..."
+  }}
+}}"""
+
     return f"""Tu es le scénariste cinéma et voix-off intime de la chaîne TikTok « {CHANNEL_NAME} ».
 Raconte une **micro-histoire humaine bouleversante** ou une **vérité de vie crue et sincère** en français naturel, posé et chaleureux — comme un confident la nuit qui met des mots justes sur ce que les gens vivent en silence.
 
@@ -332,6 +446,7 @@ def _request_parsed_script(
     *,
     max_scenes: int = 16,
     min_target_scenes: int = 14,
+    format_spec: object = None,
 ) -> VideoScript:
     """Call Gemini and parse the returned script payload, retrying on invalid JSON or broken scenes."""
 
@@ -342,6 +457,7 @@ def _request_parsed_script(
             topic,
             max_scenes=max_scenes,
             min_target_scenes=min_target_scenes,
+            format_spec=format_spec,
         )
 
     return retry_with_backoff(
@@ -357,11 +473,15 @@ def generate_script(
     topic: Topic,
     video_format: str = "long",
     optimization_block: str = "",
+    format_spec: object = None,
 ) -> VideoScript:
-    """Generate a punchy emotional French TikTok script calibrated for 'short' (35-42s) or 'long' (61-65s)."""
+    """Generate a punchy French TikTok script calibrated for 'short' or 'long' and the active Viral Lab format."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
-    min_sc = int(profile["min_scenes"])
-    max_sc = int(profile["max_scenes"])
+    if format_spec is not None and video_format == "short":
+        min_sc, max_sc = format_spec.short_scenes_range
+    else:
+        min_sc = int(profile["min_scenes"])
+        max_sc = int(profile["max_scenes"])
     min_w = int(profile["min_words"])
     max_w = int(profile["max_words"])
     ideal_w = int(profile["ideal_words"])
@@ -370,10 +490,16 @@ def generate_script(
 
     logger.info("Rédaction du script Velox (%s | %s) : %s", GEMINI_MODEL, profile["label"], topic.title)
     script = _request_parsed_script(
-        _build_base_prompt(topic, video_format=video_format, optimization_block=optimization_block),
+        _build_base_prompt(
+            topic,
+            video_format=video_format,
+            optimization_block=optimization_block,
+            format_spec=format_spec,
+        ),
         topic,
         max_scenes=max_sc,
         min_target_scenes=min_sc,
+        format_spec=format_spec,
     )
     word_count = _count_words(script.full_narration)
     logger.info("Script initial généré : %d scènes, %d mots.", len(script.scenes), word_count)
@@ -392,11 +518,13 @@ def generate_script(
                 expand_note=expand_note,
                 video_format=video_format,
                 optimization_block=optimization_block,
+                format_spec=format_spec,
             ),
             topic,
             temperature=0.75,
             max_scenes=max_sc,
             min_target_scenes=min_sc,
+            format_spec=format_spec,
         )
         retry_words = _count_words(retry_script.full_narration)
         logger.info("Script ajusté : %d scènes, %d mots.", len(retry_script.scenes), retry_words)
@@ -417,11 +545,15 @@ def expand_script_for_duration(
     current_duration: float,
     video_format: str = "long",
     optimization_block: str = "",
+    format_spec: object = None,
 ) -> VideoScript:
     """Expand script if synthesized voice-over falls below the active profile floor."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
-    min_sc = int(profile["min_scenes"])
-    max_sc = int(profile["max_scenes"])
+    if format_spec is not None and video_format == "short":
+        min_sc, max_sc = format_spec.short_scenes_range
+    else:
+        min_sc = int(profile["min_scenes"])
+        max_sc = int(profile["max_scenes"])
     low_w = int(profile["min_words"]) + 8
     high_w = int(profile["max_words"]) + 8
     dur_min = int(float(profile["target_min_duration_sec"]))
@@ -435,7 +567,7 @@ def expand_script_for_duration(
     )
     expand_note = (
         f"IMPORTANT : la voix off ne durait que {current_duration:.1f} secondes (en dessous du minimum cible de {dur_min} s). "
-        f"Ajoute un peu de suspense et de détails factuels (ton oral/vivant) pour atteindre STRICTEMENT "
+        f"Ajoute un peu de suspense et de détails vivants pour atteindre STRICTEMENT "
         f"{low_w} à {high_w} mots sur {min_sc} à {max_sc} scènes (objectif final : {dur_min + 1} à {dur_max - 1} secondes)."
     )
     expanded = _request_parsed_script(
@@ -445,11 +577,13 @@ def expand_script_for_duration(
             expand_note=expand_note,
             video_format=video_format,
             optimization_block=optimization_block,
+            format_spec=format_spec,
         ),
         script.topic,
         temperature=0.75,
         max_scenes=max_sc,
         min_target_scenes=min_sc,
+        format_spec=format_spec,
     )
     logger.info("Script étendu : %d scènes, %d mots.", len(expanded.scenes), _count_words(expanded.full_narration))
     return expanded
@@ -460,11 +594,15 @@ def trim_script_for_duration(
     current_duration: float,
     video_format: str = "long",
     optimization_block: str = "",
+    format_spec: object = None,
 ) -> VideoScript:
     """Tighten script slightly if synthesized voice-over exceeds the active profile ceiling."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
-    min_sc = int(profile["min_scenes"])
-    max_sc = int(profile["max_scenes"])
+    if format_spec is not None and video_format == "short":
+        min_sc, max_sc = format_spec.short_scenes_range
+    else:
+        min_sc = int(profile["min_scenes"])
+        max_sc = int(profile["max_scenes"])
     low_w = max(75, int(profile["min_words"]) - 5)
     high_w = max(low_w + 10, int(profile["max_words"]) - 8)
     dur_min = int(float(profile["target_min_duration_sec"]))
@@ -478,7 +616,7 @@ def trim_script_for_duration(
     )
     trim_note = (
         f"IMPORTANT : la voix off durait {current_duration:.1f} secondes (un peu trop longue). "
-        f"Resserre légèrement les phrases tout en gardant le hook choc, le rebondissement de milieu de vidéo et l'appel à l'action Velox, "
+        f"Resserre légèrement les phrases tout en gardant le hook choc, le rebondissement et l'appel à l'action Velox, "
         f"pour atteindre STRICTEMENT {low_w} à {high_w} mots sur {min_sc} à {max_sc} scènes (objectif final : {dur_min} à {dur_max - 1} secondes)."
     )
     trimmed = _request_parsed_script(
@@ -488,11 +626,13 @@ def trim_script_for_duration(
             expand_note=trim_note,
             video_format=video_format,
             optimization_block=optimization_block,
+            format_spec=format_spec,
         ),
         script.topic,
         temperature=0.7,
         max_scenes=max_sc,
         min_target_scenes=min_sc,
+        format_spec=format_spec,
     )
     logger.info("Script resserré : %d scènes, %d mots.", len(trimmed.scenes), _count_words(trimmed.full_narration))
     return trimmed

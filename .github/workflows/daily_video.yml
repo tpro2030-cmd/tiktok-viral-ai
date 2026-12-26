@@ -14,7 +14,7 @@ on:
         default: '1'
         type: string
       video_format:
-        description: 'Format vidéo (auto = 2 courtes 35-42s midi/18h + 1 longue 61-65s soir)'
+        description: 'Format vidéo (auto = court en exploration, puis mix 2 courtes + 1 longue)'
         required: false
         default: 'auto'
         type: choice
@@ -22,6 +22,20 @@ on:
           - auto
           - short
           - long
+      lab_format:
+        description: 'Format créatif Viral Lab (auto = rotation jusqu à 1 000 vues puis lock-in)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - talking_fruits_3d
+          - anime_story
+          - pixar_3d_fable
+          - serial_thriller_part
+          - quiz_brain_challenge
+          - mindblowing_3d_pov
+          - emotional_actors
       tiktok_privacy_level:
         description: 'Confidentialité Direct Post TikTok (SELF_ONLY obligatoire en Sandbox)'
         required: false
@@ -97,6 +111,7 @@ jobs:
           TIKTOK_PRIVACY_LEVEL: ${{ github.event.inputs.tiktok_privacy_level || vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
           VIDEO_COUNT: ${{ github.event.inputs.video_count || '1' }}
           VIDEO_FORMAT: ${{ github.event.inputs.video_format || vars.VIDEO_FORMAT || 'auto' }}
+          LAB_FORMAT: ${{ github.event.inputs.lab_format || vars.LAB_FORMAT || 'auto' }}
         run: |
           ARGS=""
           if [ "${{ github.event.inputs.skip_publish }}" = "true" ]; then

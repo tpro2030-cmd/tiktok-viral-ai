@@ -62,6 +62,7 @@ TARGET_MIN_DURATION_SEC: float = 61.0
 TARGET_MAX_DURATION_SEC: float = 65.0
 MAX_DURATION_SEC: float = 72.0
 VIDEO_FORMAT: str = os.getenv("VIDEO_FORMAT", "auto").strip().lower() or "auto"
+LAB_FORMAT: str = os.getenv("LAB_FORMAT", "auto").strip().lower() or "auto"
 
 DURATION_PROFILES: dict[str, dict[str, float | int | str]] = {
     "short": {

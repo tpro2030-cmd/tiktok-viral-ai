@@ -6,7 +6,7 @@ Pipeline 100 % autonome, résilient et prêt pour la production sur **GitHub Act
 
 | Étape | Technologie | Détails |
 | --- | --- | --- |
-| Sourcing émotionnel | YouTube Data API v3 + Gemini | 8 piliers humains (*Rupture & Amour, Solitude & Silence, Histoires de vie, Déception & Respect, Force mentale, Amour & Sacrifice, Guérison & Bonheur, Relations & Vérité*) + anti-répétition + déduplication `data/history.json` |
+| Sourcing & Viral Lab | `src/format_lab.py` + YouTube Data API v3 + Gemini | **Mode `EXPLORE` (< 1 000 vues) :** rotation automatique sur **7 formats viraux** (*Fruits Parlants 3D, Anime, Fable 3D Pixar, Thriller Partie 1, Quiz 5s, Simulation 3D POV, Acteurs Réels*). **Mode `LOCK-IN` (≥ 1 000 vues) :** verrouille automatiquement le format gagnant (80 %) + alertes **ntfy** à 500 et 1 000 vues |
 | Micro-histoires & personnages | `gemini-3.5-flash-lite` | `character_bible` récurrent, accroche brute 0–2 s, tournant émotionnel, déclencheur enregistrement/commentaire, requêtes acteurs réels EN, carte `story_quiz` |
 | Voix off intime & synchro | `edge-tts` (`fr-FR-RemyMultilingualNeural` / fallback `Henri` & `Vivienne`) | Débit posé (`-2%`, pitch `-3Hz`), ajustement doux `[-10%, +10%]`, capture native `WordBoundary` |
 | Visuels cinéma & acteurs | Hybride **Coverr / Pixabay / Pexels HD Video** + fallback **Pollinations AI** (`flux`, `1080×2120`) | Plans d'acteurs réels filmés (Coverr HD) + fallback IA cinéma cohérent avec `character_bible` |

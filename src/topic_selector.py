@@ -199,6 +199,7 @@ def record_topic(
     topic: Topic,
     history: list[dict[str, Any]] | None = None,
     history_path: Path = HISTORY_FILE,
+    format_id: str = "",
 ) -> list[dict[str, Any]]:
     """Append a completed topic to history.json and return the updated list."""
     entries = load_history(history_path) if history is None else history
@@ -215,6 +216,8 @@ def record_topic(
     }
     if topic.youtube_video_id:
         entry["youtube_video_id"] = topic.youtube_video_id
+    if format_id:
+        entry["format_id"] = format_id.strip().lower()
 
     entries.append(entry)
     save_history(entries, history_path)
@@ -328,6 +331,7 @@ def _fetch_youtube_viral_candidates(
     max_per_query: int = 5,
     days_back: int = 14,
     preferred_categories: list[str] | None = None,
+    custom_queries: list[tuple[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch and rank recent global viral Shorts across Velox pillars using YouTube Data API v3."""
     if not YOUTUBE_API_KEY:
@@ -336,7 +340,11 @@ def _fetch_youtube_viral_candidates(
     published_after = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw_by_id: dict[str, dict[str, Any]] = {}
 
-    selected_queries = _select_rotated_queries(3, preferred_categories=preferred_categories)
+    selected_queries = (
+        list(custom_queries)
+        if custom_queries
+        else _select_rotated_queries(3, preferred_categories=preferred_categories)
+    )
     logger.info(
         "Créneau 2h — catégories YouTube sélectionnées : %s",
         ", ".join(cat for cat, _q in selected_queries),
@@ -425,6 +433,7 @@ def _ask_gemini_for_topics(
     youtube_trends: list[dict[str, Any]] | None = None,
     extra_excluded: list[str] | None = None,
     optimization_block: str = "",
+    format_spec: Any = None,
 ) -> list[dict[str, str]]:
     """Select the strongest viral, high-retention topics in French via Gemini with retry."""
     from google.genai import types
@@ -452,20 +461,49 @@ def _ask_gemini_for_topics(
             for v in youtube_trends[:20]
         )
         source_block = (
-            "INSPIRATIONS ÉMOTIONNELLES DÉTECTÉES SUR YOUTUBE (derniers 14 jours) :\n"
+            "INSPIRATIONS VIRALES DÉTECTÉES SUR YOUTUBE (derniers 14 jours) :\n"
             + trend_lines
-            + "\n\nSélectionne ou adapte les 6 thèmes les plus touchants, humains et universels (remplis `youtube_video_id` avec l'ID exact si tu t'en inspires directement, sinon laisse vide)."
+            + "\n\nSélectionne ou adapte les 6 idées les plus virales et captivantes (remplis `youtube_video_id` avec l'ID exact si tu t'en inspires directement, sinon laisse vide)."
         )
     else:
         source_block = (
-            "Aucune tendance YouTube disponible : propose 6 idées originales et profondément humaines "
-            "(rupture, solitude, abandon, déception, sacrifices silencieux, force mentale, guérison, bonheur après l'épreuve). "
+            "Aucune tendance YouTube disponible : propose 6 concepts 100 % originaux et ultra-viraux pour ce format. "
             "Laisse `youtube_video_id` vide."
         )
 
     opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
 
-    prompt = f"""Tu es le directeur éditorial de la chaîne TikTok « {CHANNEL_NAME} ».
+    if format_spec is not None:
+        prompt = f"""Tu es le directeur créatif du **Velox Viral Lab** (chaîne TikTok « {CHANNEL_NAME} »).
+FORMAT TESTÉ AUJOURD'HUI : **{format_spec.name}** (catégorie : `{format_spec.category}`).
+
+CONSIGNE SPÉCIFIQUE DE CE FORMAT :
+{format_spec.topic_prompt_rules}
+
+RÈGLES GÉNÉRALES :
+- Zéro sujet mou, scolaire ou déjà vu. Chaque concept doit accrocher dès la 1re seconde et pousser à **commenter, enregistrer ou demander une suite**.
+{anti_repeat_note}
+
+{source_block}
+{opt_section}
+SUJETS DÉJÀ TRAITÉS (INTERDICTION ABSOLUE de les répéter ou d'en proposer une variante proche) :
+{excluded_block}
+
+Réponds UNIQUEMENT en JSON valide respectant exactement cette structure :
+{{
+  "candidates": [
+    {{
+      "title": "Titre viral accrocheur en français (5 à 10 mots)",
+      "category": "{format_spec.category}",
+      "angle": "L'accroche choc / promesse en 1 à 2 phrases pour captiver dès la 1re seconde",
+      "facts_summary": "3 à 5 phrases décrivant le concept, les faits/rebondissements clés et la chute ou le cliffhanger",
+      "search_query": "2 à 4 mots-clés visuels en anglais",
+      "youtube_video_id": "ID exact de la vidéo YouTube source ou chaîne vide"
+    }}
+  ]
+}}"""
+    else:
+        prompt = f"""Tu es le directeur éditorial de la chaîne TikTok « {CHANNEL_NAME} ».
 NOUVELLE LIGNE ÉDITORIALE (fort engagement, enregistrements, commentaires sincères & abonnements) :
 Des **micro-histoires humaines** et des **vérités de vie profondément touchantes** dans lesquelles tout le monde peut se reconnaître :
 **Rupture & Amour, Solitude & Silence, Histoires de vie, Déception & Respect, Force mentale, Amour & Sacrifice, Guérison & Bonheur, Relations & Vérité.**
@@ -595,6 +633,7 @@ def select_topics(
     count: int = 1,
     history_path: Path = HISTORY_FILE,
     optimization_brief: dict[str, Any] | None = None,
+    format_spec: Any = None,
 ) -> list[Topic]:
     """Select `count` unique, high-retention viral topics for Velox."""
     history = load_history(history_path)
@@ -604,12 +643,20 @@ def select_topics(
         list(optimization_brief.get("preferred_categories") or []) if optimization_brief else []
     )
     opt_block = str(optimization_brief.get("prompt_block", "") or "") if optimization_brief else ""
+    custom_queries = (
+        [(format_spec.category, q) for q in format_spec.youtube_queries]
+        if format_spec is not None and getattr(format_spec, "youtube_queries", None)
+        else None
+    )
 
     # 1. Primary sourcing: global viral Shorts via YouTube Data API v3
     yt_trends: list[dict[str, Any]] = []
     if YOUTUBE_API_KEY:
         logger.info("Sourcing viral mondial YouTube Data API v3 activé...")
-        yt_trends = _fetch_youtube_viral_candidates(preferred_categories=preferred_categories)
+        yt_trends = _fetch_youtube_viral_candidates(
+            preferred_categories=preferred_categories,
+            custom_queries=custom_queries,
+        )
         yt_lookup = {v["video_id"]: v for v in yt_trends}
         fresh_yt = [
             v for v in yt_trends
@@ -622,6 +669,7 @@ def select_topics(
                     youtube_trends=fresh_yt,
                     extra_excluded=extra_excluded,
                     optimization_block=opt_block,
+                    format_spec=format_spec,
                 )
                 extra_excluded.extend(
                     _build_topics_from_candidates(
@@ -643,6 +691,7 @@ def select_topics(
             youtube_trends=None,
             extra_excluded=extra_excluded,
             optimization_block=opt_block,
+            format_spec=format_spec,
         )
         extra_excluded.extend(
             _build_topics_from_candidates(

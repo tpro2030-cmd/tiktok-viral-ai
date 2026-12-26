@@ -176,6 +176,19 @@ def send_caption_notification(
     )
 
 
+def _safe_image_filename(raw_name: str, max_len: int = 60) -> str:
+    """Sanitize attachment filename while preserving the file extension (.jpg/.png)."""
+    base = _sanitize_http_header(raw_name, max_len=160)
+    if not base:
+        return "velox_story.jpg"
+    if len(base) <= max_len:
+        return base
+    p = Path(base)
+    ext = p.suffix[:8] if p.suffix else ".jpg"
+    keep = max(4, max_len - len(ext))
+    return f"{p.stem[:keep]}{ext}"
+
+
 def send_story_image_notification(
     image_path: Path,
     cover_title: str,
@@ -193,7 +206,7 @@ def send_story_image_notification(
         logger.warning("Impossible de lire la carte Story (%s).", type(exc).__name__)
         return False
 
-    filename = _sanitize_http_header(image_path.name, max_len=60) or "velox_story.jpg"
+    filename = _safe_image_filename(image_path.name, max_len=60)
     headers = {
         "User-Agent": HTTP_HEADERS["User-Agent"],
         "Filename": filename,
@@ -240,6 +253,30 @@ def send_analytics_digest(title: str, body: str) -> bool:
     )
 
 
+def send_breakout_alert(title: str, body: str) -> bool:
+    """Send high-priority ntfy alert when a video hits 500 or 1 000 views."""
+    topic, server = _resolve_ntfy_target()
+    if not topic or not (body or "").strip():
+        return False
+
+    headers = {
+        "User-Agent": HTTP_HEADERS["User-Agent"],
+        "Content-Type": "text/plain; charset=utf-8",
+        "Title": _sanitize_http_header(title) or "Cap viral Velox atteint !",
+        "Tags": "fire,rocket",
+        "Priority": "high",
+    }
+    return _send_ntfy_request(
+        "POST",
+        f"{server}/{topic}",
+        body.strip().encode("utf-8"),
+        headers,
+        timeout=15.0,
+        label="ntfy-breakout",
+        success_msg="Alerte cap viral Velox envoyée sur le téléphone via ntfy.",
+    )
+
+
 def send_story_link_notification(
     filename: str,
     cover_title: str,
@@ -272,7 +309,7 @@ def send_story_link_notification(
         "Content-Type": "text/plain; charset=utf-8",
         "Title": _sanitize_http_header(f"Story Velox prete - {cover_title}") or "Story Velox prete",
         "Attach": raw_url,
-        "Filename": _sanitize_http_header(clean_name, max_len=60) or "velox_story.jpg",
+        "Filename": _safe_image_filename(clean_name, max_len=60),
         "Click": page_url,
         "Actions": f"view, Telecharger HD, {page_url}, clear=false; view, Ouvrir image, {raw_url}, clear=false",
         "Tags": "sparkles,camera",

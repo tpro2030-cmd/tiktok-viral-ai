@@ -87,8 +87,11 @@ def _build_ass_content(
     cover_title: str = "",
     episode_number: int | None = None,
     total_duration: float | None = None,
+    badge_prefix: str = "",
+    accent_color_bgr: str = ASS_COLOR_ACTIVE_YELLOW,
 ) -> str:
     """Render Montserrat-Black ASS subtitles, frame-0 thumbnail title card, and follow CTA banner."""
+    accent = (accent_color_bgr or ASS_COLOR_ACTIVE_YELLOW).strip()
     header = f"""[Script Info]
 Title: Velox TikTok Subtitles
 ScriptType: v4.00+
@@ -100,10 +103,10 @@ PlayResY: {TARGET_HEIGHT}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: TikTok,Montserrat Black,82,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,7,4,2,70,70,480,1
-Style: HookBadge,Montserrat Black,44,&H00101216,{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_ACTIVE_YELLOW},-1,0,0,0,100,100,2,0,3,14,0,8,70,70,275,1
-Style: HookTitle,Montserrat Black,86,{ASS_COLOR_WHITE},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_BLACK},&H96000000,-1,0,0,0,100,100,1,0,1,10,6,8,65,65,375,1
-Style: FollowCTA,Montserrat Black,48,&H00101216,{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_ACTIVE_YELLOW},{ASS_COLOR_ACTIVE_YELLOW},-1,0,0,0,100,100,2,0,3,16,0,8,70,70,255,1
+Style: TikTok,Montserrat Black,82,{ASS_COLOR_WHITE},{accent},{ASS_COLOR_BLACK},&H80000000,-1,0,0,0,100,100,1,0,1,7,4,2,70,70,480,1
+Style: HookBadge,Montserrat Black,44,&H00101216,{accent},{accent},{accent},-1,0,0,0,100,100,2,0,3,14,0,8,70,70,275,1
+Style: HookTitle,Montserrat Black,86,{ASS_COLOR_WHITE},{accent},{ASS_COLOR_BLACK},&H96000000,-1,0,0,0,100,100,1,0,1,10,6,8,65,65,375,1
+Style: FollowCTA,Montserrat Black,48,&H00101216,{accent},{accent},{accent},-1,0,0,0,100,100,2,0,3,16,0,8,70,70,255,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -131,7 +134,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     continue
                 if j == idx:
                     rendered_parts.append(
-                        f"{{\\c{ASS_COLOR_ACTIVE_YELLOW}&\\t(0,65,\\fscx114\\fscy114)\\t(65,140,\\fscx100\\fscy100)}}{safe}{{\\r}}"
+                        f"{{\\c{accent}&\\t(0,65,\\fscx114\\fscy114)\\t(65,140,\\fscx100\\fscy100)}}{safe}{{\\r}}"
                     )
                 else:
                     rendered_parts.append(safe)
@@ -143,13 +146,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     # Frame-0 clickable thumbnail card (0.00s -> 1.90s, NO fade-in so Frame 0 is 100% opaque!)
     clean_title = cover_title.strip()
-    if episode_number is not None and episode_number > 0:
-        badge_text = f"HISTOIRE {CHANNEL_NAME.upper()} #{episode_number}"
-        events.append(
-            f"Dialogue: 1,0:00:00.00,0:00:01.90,HookBadge,,0,0,0,,{{\\fad(0,250)}}{escape_ass_text(badge_text)}"
-        )
-    elif clean_title:
-        badge_text = f"HISTOIRE {CHANNEL_NAME.upper()}"
+    prefix = (badge_prefix or f"HISTOIRE {CHANNEL_NAME.upper()}").strip().upper()
+    if "PARTIE" in prefix:
+        badge_text = prefix
+    elif episode_number is not None and episode_number > 0:
+        badge_text = f"{prefix} #{episode_number}"
+    else:
+        badge_text = prefix
+
+    if badge_text and (episode_number is not None or clean_title):
         events.append(
             f"Dialogue: 1,0:00:00.00,0:00:01.90,HookBadge,,0,0,0,,{{\\fad(0,250)}}{escape_ass_text(badge_text)}"
         )
@@ -157,7 +162,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if clean_title:
         wrapped = textwrap.wrap(escape_ass_text(clean_title).upper(), width=16)[:3]
         if len(wrapped) >= 2:
-            wrapped[-1] = f"{{\\c{ASS_COLOR_ACTIVE_YELLOW}&}}{wrapped[-1]}{{\\r}}"
+            wrapped[-1] = f"{{\\c{accent}&}}{wrapped[-1]}{{\\r}}"
         title_ass = r"\N".join(wrapped)
         events.append(
             f"Dialogue: 1,0:00:00.00,0:00:01.90,HookTitle,,0,0,0,,{{\\fad(0,250)}}{title_ass}"
@@ -184,6 +189,8 @@ def generate_ass_subtitles(
     cover_title: str = "",
     episode_number: int | None = None,
     total_duration: float | None = None,
+    badge_prefix: str = "",
+    accent_color_bgr: str = ASS_COLOR_ACTIVE_YELLOW,
 ) -> Path:
     """Write styled TikTok .ass subtitles directly from synchronized Edge-TTS word timings."""
     if not words:
@@ -194,6 +201,8 @@ def generate_ass_subtitles(
         cover_title=cover_title,
         episode_number=episode_number,
         total_duration=total_duration,
+        badge_prefix=badge_prefix,
+        accent_color_bgr=accent_color_bgr,
     )
     output_ass_path.write_text(ass_content, encoding="utf-8")
     logger.info("Sous-titres .ass générés : %s (%d mots synchronisés)", output_ass_path.name, len(words))

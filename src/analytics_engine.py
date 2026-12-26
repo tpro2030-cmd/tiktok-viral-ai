@@ -121,25 +121,30 @@ def _tokenize_ascii(text: str) -> set[str]:
     return {t for t in tokens if t not in _MATCH_STOPWORDS}
 
 
-def _match_category(title_text: str, history: list[dict[str, Any]]) -> str:
-    """Infer Velox editorial category by matching video text against history.json entries."""
+def _match_history_meta(title_text: str, history: list[dict[str, Any]]) -> tuple[str, str]:
+    """Infer (category, format_id) by matching TikTok video text against history.json entries."""
     video_tokens = _tokenize_ascii(title_text)
     if not video_tokens:
-        return ""
+        return "", ""
     best_cat = ""
+    best_fmt = ""
     best_overlap = 0
     for entry in history:
         if not isinstance(entry, dict):
-            continue
-        cat = str(entry.get("category", "")).strip()
-        if not cat:
             continue
         hist_tokens = _tokenize_ascii(f"{entry.get('title', '')} {entry.get('slug', '')}")
         overlap = len(video_tokens & hist_tokens)
         if overlap >= 2 and overlap > best_overlap:
             best_overlap = overlap
-            best_cat = cat
-    return best_cat
+            best_cat = str(entry.get("category", "")).strip()
+            best_fmt = str(entry.get("format_id", "")).strip().lower()
+    return best_cat, best_fmt
+
+
+def _match_category(title_text: str, history: list[dict[str, Any]]) -> str:
+    """Infer Velox editorial category by matching video text against history.json entries."""
+    cat, _fmt = _match_history_meta(title_text, history)
+    return cat
 
 
 def _safe_json(resp: Any) -> dict[str, Any]:
@@ -163,6 +168,8 @@ def sync_tiktok_analytics(
 ) -> dict[str, Any]:
     """Fetch TikTok Display API account and video metrics, never breaking the pipeline."""
     data = load_analytics(analytics_path)
+    if not isinstance(data.get("alerted_milestones"), list):
+        data["alerted_milestones"] = []
     try:
         access_token, _refreshed = get_active_access_token()
     except Exception as exc:
@@ -239,7 +246,7 @@ def sync_tiktok_analytics(
             display_title = (raw_title or raw_desc or "Vidéo Velox")[:120]
             duration = _safe_int(rv.get("duration"))
             score, eng_rate = _compute_video_score(rv)
-            category = _match_category(f"{raw_title} {raw_desc}", history)
+            category, format_id = _match_history_meta(f"{raw_title} {raw_desc}", history)
             videos.append(
                 {
                     "id": str(rv.get("id", "")).strip(),
@@ -254,6 +261,7 @@ def sync_tiktok_analytics(
                     "score": score,
                     "engagement_rate": eng_rate,
                     "category": category,
+                    "format_id": format_id,
                 }
             )
         videos.sort(key=lambda item: float(item.get("score", 0.0)), reverse=True)
@@ -290,14 +298,26 @@ def sync_tiktok_analytics(
         data["account"] = account
         data["videos"] = videos
         data["snapshots"] = snapshots
+
+        # Update Viral Lab format leaderboard & explore/lock_in mode
+        from src.format_lab import BREAKOUT_VIEW_THRESHOLD, summarize_format_leaderboard
+
+        leaderboard = summarize_format_leaderboard(data, history)
+        data["format_leaderboard"] = leaderboard
+        data["lab_mode"] = (
+            "lock_in"
+            if any(row.get("max_views", 0) >= BREAKOUT_VIEW_THRESHOLD for row in leaderboard.values())
+            else "explore"
+        )
         save_analytics(data, analytics_path)
 
         top_views = max((v["view_count"] for v in videos), default=0)
         logger.info(
-            "Stats TikTok synchronisées : %d abonnés | %d vidéos suivies | top=%d vues",
+            "Stats TikTok synchronisées : %d abonnés | %d vidéos suivies | top=%d vues | lab=%s",
             account["follower_count"],
             len(videos),
             top_views,
+            data["lab_mode"],
         )
     except Exception as exc:
         logger.warning("Erreur synchro stats TikTok (%s) — pipeline poursuivi.", type(exc).__name__)
@@ -445,5 +465,57 @@ def format_daily_digest(analytics_data: dict[str, Any]) -> tuple[str, str] | Non
         if focus_bits:
             lines.append(f"\nFocus auto-optimisation : {', '.join(focus_bits)}")
 
+        top_views = max((_safe_int(v.get("view_count")) for v in videos), default=0)
+        lab_mode = str(analytics_data.get("lab_mode", "explore") or "explore")
+        if lab_mode == "lock_in":
+            leaderboard = analytics_data.get("format_leaderboard") or {}
+            winner_name = ""
+            best_v = -1
+            for row in leaderboard.values():
+                if isinstance(row, dict) and _safe_int(row.get("max_views")) > best_v:
+                    best_v = _safe_int(row.get("max_views"))
+                    winner_name = str(row.get("name", ""))
+            lines.append(f"Mode Lab : LOCK-IN sur {winner_name or 'format gagnant'} ({best_v} vues)")
+        else:
+            lines.append(f"Mode Lab : EXPLORATION (record {top_views} / cible 1000 vues)")
+
     title = f"Bilan Velox - {followers} abonnes{delta_str}"
     return (title, "\n".join(lines))
+
+
+def detect_new_milestone_alert(analytics_data: dict[str, Any]) -> tuple[str, str, str] | None:
+    """Return (milestone_key, title, body) once when a video crosses 500 or 1 000 views."""
+    if not isinstance(analytics_data, dict):
+        return None
+    alerted = {str(x) for x in (analytics_data.get("alerted_milestones") or [])}
+    videos = [v for v in analytics_data.get("videos", []) if isinstance(v, dict)]
+
+    # Check 1 000-view breakout first, then 500-view promising signal (skip 500 if video already >= 1 000)
+    for threshold, label in ((1000, "CAP 1 000 VUES ATTEINT — LOCK-IN ACTIVE !"), (500, "CAP 500 VUES DEPASSE !")):
+        for v in videos:
+            vid = str(v.get("id", "")).strip()
+            views = _safe_int(v.get("view_count"))
+            if not vid or views < threshold:
+                continue
+            if threshold == 500 and (views >= 1000 or f"{vid}:1000" in alerted):
+                continue
+            key = f"{vid}:{threshold}"
+            if key in alerted:
+                continue
+            fid = str(v.get("format_id", "") or "format").strip()
+            vtitle = str(v.get("title", "") or "Vidéo Velox")[:80]
+            likes = _safe_int(v.get("like_count"))
+            comments = _safe_int(v.get("comment_count"))
+            shares = _safe_int(v.get("share_count"))
+            action = (
+                "Velox verrouille automatiquement ce format gagnant (80 % des prochaines vidéos) pour viser 10k+ vues !"
+                if threshold >= 1000
+                else "Format prometteur détecté : Velox va lui donner plus de tests pour confirmer vers les 1 000 vues !"
+            )
+            body = (
+                f"{vtitle}\n"
+                f"Format : {fid}\n"
+                f"{views} vues · {likes} likes · {comments} com · {shares} partages\n\n{action}"
+            )
+            return (key, label, body)
+    return None

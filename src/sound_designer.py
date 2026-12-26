@@ -84,63 +84,143 @@ def _add_warm_pad_chord(
         buffer[start_idx + k] += gain * swell * (math.sin(k * wb) + 0.5 * math.sin(k * wf + 0.6))
 
 
-def generate_suspense_bed(duration_sec: float, output_path: Path, seed: int = 42) -> Path:
-    """Synthesize a warm, melancholic cinematic felt-piano + breathing pad soundtrack."""
-    total_samples = max(1, int(round(duration_sec * SAMPLE_RATE)))
-    samples = [0.0] * total_samples
-
-    rng = random.Random(seed)
-    detune = rng.uniform(0.996, 1.004)
-
-    # Emotional minor cinema progressions: (bass, fifth, [arpeggio chord notes])
+def _generate_upbeat_bed(duration_sec: float, samples: list[float], detune: float) -> None:
+    """Synthesize a bright, playful major plucked arpeggio + bouncy bass for Talking Fruits & Quizzes."""
     progressions = (
+        # C major upbeat: C -> G -> Am -> F
         (
-            # A minor: Am -> F -> C -> G
-            (110.00, 164.81, (220.00, 261.63, 329.63, 261.63)),
-            (87.31, 130.81, (174.61, 220.00, 261.63, 220.00)),
-            (130.81, 196.00, (261.63, 329.63, 392.00, 329.63)),
-            (98.00, 146.83, (196.00, 246.94, 293.66, 246.94)),
-        ),
-        (
-            # D minor: Dm -> Bb -> F -> C
-            (73.42, 110.00, (293.66, 349.23, 440.00, 349.23)),
-            (116.54, 174.61, (233.08, 293.66, 349.23, 293.66)),
-            (87.31, 130.81, (174.61, 220.00, 261.63, 220.00)),
-            (130.81, 196.00, (261.63, 329.63, 392.00, 329.63)),
+            (130.81, (261.63, 329.63, 392.00, 440.00)),
+            (98.00, (196.00, 246.94, 293.66, 392.00)),
+            (110.00, (220.00, 261.63, 329.63, 392.00)),
+            (87.31, (174.61, 220.00, 261.63, 349.23)),
         ),
     )
-    prog = progressions[abs(int(seed)) % len(progressions)]
-
-    bar_sec = 4.0
+    prog = progressions[0]
+    bar_sec = 2.0
     t = 0.0
     bar_idx = 0
     while t < duration_sec:
-        bass_f, fifth_f, notes = prog[bar_idx % len(prog)]
-        _add_warm_pad_chord(
-            samples,
-            bass_freq=bass_f * detune,
-            fifth_freq=fifth_f * detune,
-            start_sec=t,
-            duration_sec=bar_sec + 0.35,
-            gain=0.19,
-        )
+        bass_f, notes = prog[bar_idx % len(prog)]
+        # Soft bouncy bass on beats 0 and 1.0
+        for b_off in (0.0, 1.0):
+            if t + b_off >= duration_sec:
+                break
+            _add_felt_piano_note(
+                samples,
+                freq=bass_f * detune,
+                start_sec=t + b_off,
+                duration_sec=0.55,
+                gain=0.22,
+            )
         for n_idx, note_f in enumerate(notes):
-            note_start = t + n_idx * 1.0
+            note_start = t + n_idx * 0.5
             if note_start >= duration_sec:
                 break
             _add_felt_piano_note(
                 samples,
                 freq=note_f * detune,
                 start_sec=note_start,
-                duration_sec=3.1,
-                gain=0.25 if n_idx == 0 else 0.19,
+                duration_sec=0.65,
+                gain=0.20 if n_idx % 2 == 0 else 0.16,
             )
         t += bar_sec
         bar_idx += 1
 
-    # Smooth emotional fade-in & fade-out
-    fade_in = min(total_samples, int(0.8 * SAMPLE_RATE))
-    fade_out = min(total_samples, int(1.8 * SAMPLE_RATE))
+
+def _generate_suspense_drone_bed(duration_sec: float, samples: list[float], detune: float) -> None:
+    """Synthesize a dark cinematic minor drone with subtle 96 BPM tension pulse."""
+    total_samples = len(samples)
+    two_pi = 2.0 * math.pi
+    inv_sr = 1.0 / SAMPLE_RATE
+    freqs = (73.42 * detune, 110.0 * detune, 174.61 * detune, 261.63 * detune)
+    w0, w1, w2, w3 = (two_pi * f * inv_sr for f in freqs)
+    lfo_w = two_pi * 0.11 * inv_sr
+    beat_hz = 96.0 / 60.0
+    pulse_w = two_pi * 56.0 * inv_sr
+    for i in range(total_samples):
+        swell = 0.72 + 0.28 * math.sin(i * lfo_w)
+        drone = (
+            0.40 * math.sin(i * w0)
+            + 0.22 * math.sin(i * w1 + 0.4)
+            + 0.14 * math.sin(i * w2 + 1.1)
+            + 0.08 * math.sin(i * w3 + 2.0)
+        ) * swell
+        phase_beat = (i * beat_hz * inv_sr) % 1.0
+        beat_env = math.exp(-phase_beat * 14.0) if phase_beat < 0.35 else 0.0
+        heartbeat = 0.22 * beat_env * math.sin(i * pulse_w)
+        samples[i] = drone + heartbeat
+
+
+def generate_suspense_bed(
+    duration_sec: float,
+    output_path: Path,
+    seed: int = 42,
+    mood: str = "emotional_piano",
+) -> Path:
+    """Synthesize procedural cinema BGM matching `mood` ('emotional_piano' | 'upbeat' | 'suspense')."""
+    total_samples = max(1, int(round(duration_sec * SAMPLE_RATE)))
+    samples = [0.0] * total_samples
+
+    rng = random.Random(seed)
+    detune = rng.uniform(0.996, 1.004)
+    active_mood = (mood or "emotional_piano").strip().lower()
+
+    if active_mood == "upbeat":
+        _generate_upbeat_bed(duration_sec, samples, detune)
+        label_fr = "enjouée / pop rythmée"
+    elif active_mood == "suspense":
+        _generate_suspense_drone_bed(duration_sec, samples, detune)
+        label_fr = "suspense sombre"
+    else:
+        # Emotional minor cinema progressions: (bass, fifth, [arpeggio chord notes])
+        progressions = (
+            (
+                # A minor: Am -> F -> C -> G
+                (110.00, 164.81, (220.00, 261.63, 329.63, 261.63)),
+                (87.31, 130.81, (174.61, 220.00, 261.63, 220.00)),
+                (130.81, 196.00, (261.63, 329.63, 392.00, 329.63)),
+                (98.00, 146.83, (196.00, 246.94, 293.66, 246.94)),
+            ),
+            (
+                # D minor: Dm -> Bb -> F -> C
+                (73.42, 110.00, (293.66, 349.23, 440.00, 349.23)),
+                (116.54, 174.61, (233.08, 293.66, 349.23, 293.66)),
+                (87.31, 130.81, (174.61, 220.00, 261.63, 220.00)),
+                (130.81, 196.00, (261.63, 329.63, 392.00, 329.63)),
+            ),
+        )
+        prog = progressions[abs(int(seed)) % len(progressions)]
+        bar_sec = 4.0
+        t = 0.0
+        bar_idx = 0
+        while t < duration_sec:
+            bass_f, fifth_f, notes = prog[bar_idx % len(prog)]
+            _add_warm_pad_chord(
+                samples,
+                bass_freq=bass_f * detune,
+                fifth_freq=fifth_f * detune,
+                start_sec=t,
+                duration_sec=bar_sec + 0.35,
+                gain=0.19,
+            )
+            for n_idx, note_f in enumerate(notes):
+                note_start = t + n_idx * 1.0
+                if note_start >= duration_sec:
+                    break
+                _add_felt_piano_note(
+                    samples,
+                    freq=note_f * detune,
+                    start_sec=note_start,
+                    duration_sec=3.1,
+                    gain=0.25 if n_idx == 0 else 0.19,
+                )
+            t += bar_sec
+            bar_idx += 1
+        label_fr = "émotionnelle (piano feutré + pad)"
+
+    # Smooth fade-in & fade-out
+    fade_in = min(total_samples, int((0.35 if active_mood == "upbeat" else 0.8) * SAMPLE_RATE))
+    fade_out = min(total_samples, int((1.0 if active_mood == "upbeat" else 1.8) * SAMPLE_RATE))
     for i in range(fade_in):
         samples[i] *= i / max(1, fade_in)
     for i in range(fade_out):
@@ -148,7 +228,7 @@ def generate_suspense_bed(duration_sec: float, output_path: Path, seed: int = 42
         samples[idx] *= i / max(1, fade_out)
 
     _write_wav_mono(output_path, samples, peak_target=0.72)
-    logger.info("Musique cinématique émotionnelle (piano feutré + pad) générée : %s (%.1fs)", output_path.name, duration_sec)
+    logger.info("Musique cinématique %s générée : %s (%.1fs)", label_fr, output_path.name, duration_sec)
     return output_path
 
 
@@ -197,27 +277,32 @@ def generate_transition_sfx(
     transition_times: Sequence[float],
     output_path: Path,
     mid_twist_time: float | None = None,
+    mood: str = "emotional_piano",
 ) -> Path:
-    """Generate soft cinematic opening swell, whisper air cuts, and subtle emotional shift cue."""
+    """Generate synchronized intro cue, scene cut SFX, and mid-video shift matching `mood`."""
     total_samples = max(1, int(round(duration_sec * SAMPLE_RATE)))
     buffer = [0.0] * total_samples
+    active_mood = (mood or "emotional_piano").strip().lower()
 
-    # 1. Soft emotional opening swell at 0.0s
-    _add_sub_boom(buffer, start_sec=0.0, duration_sec=0.75, gain=0.45)
+    if active_mood == "suspense":
+        intro_gain, cut_gain, twist_gain = 0.90, 0.48, 0.65
+    elif active_mood == "upbeat":
+        intro_gain, cut_gain, twist_gain = 0.52, 0.34, 0.45
+    else:
+        intro_gain, cut_gain, twist_gain = 0.45, 0.26, 0.38
 
-    # 2. Whisper-soft air transitions on scene cuts
+    _add_sub_boom(buffer, start_sec=0.0, duration_sec=0.75, gain=intro_gain)
     for idx, t in enumerate(transition_times):
-        _add_whoosh(buffer, center_sec=float(t), duration_sec=0.20, gain=0.26, seed=100 + idx)
-
-    # 3. Subtle emotional turning-point swell
+        _add_whoosh(buffer, center_sec=float(t), duration_sec=0.20, gain=cut_gain, seed=100 + idx)
     if mid_twist_time is not None and 5.0 < mid_twist_time < duration_sec - 4.0:
-        _add_sub_boom(buffer, start_sec=mid_twist_time, duration_sec=0.60, gain=0.38)
+        _add_sub_boom(buffer, start_sec=mid_twist_time, duration_sec=0.60, gain=twist_gain)
 
-    _write_wav_mono(output_path, buffer, peak_target=0.68)
+    _write_wav_mono(output_path, buffer, peak_target=0.74 if active_mood == "suspense" else 0.68)
     logger.info(
-        "Piste SFX émotionnelle générée : %s (swell intro + %d air cuts%s)",
+        "Piste SFX (%s) générée : %s (intro + %d cuts%s)",
+        active_mood,
         output_path.name,
         len(transition_times),
-        " + shift émotionnel" if mid_twist_time else "",
+        " + twist" if mid_twist_time else "",
     )
     return output_path

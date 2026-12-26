@@ -658,8 +658,9 @@ def generate_scene_images(
     scenes: Sequence[Scene],
     topic: Topic,
     output_dir: Path,
+    prefer_stock_video: bool = True,
 ) -> list[Path]:
-    """Generate hybrid scene assets (Coverr/Pixabay/Pexels HD clips when key is set + 1080x2120 AI PNGs + Wikimedia)."""
+    """Generate hybrid scene assets (Coverr/Pixabay/Pexels HD clips when enabled + 1080x2120 AI PNGs + Wikimedia)."""
     output_dir.mkdir(parents=True, exist_ok=True)
     asset_paths: list[Path] = []
     used_wikimedia_urls: set[str] = set()
@@ -668,6 +669,7 @@ def generate_scene_images(
     error_counts: dict[str, int] = {}
     base_seed = abs(hash(topic.slug)) % 100_000
     has_stock_api = bool(COVERR_API_KEY or PIXABAY_API_KEY or PEXELS_API_KEY)
+    use_stock = bool(prefer_stock_video and has_stock_api)
 
     for idx, scene in enumerate(scenes):
         png_path = output_dir / f"scene_{scene.index:02d}.png"
@@ -676,8 +678,8 @@ def generate_scene_images(
         stock_query = (getattr(scene, "stock_video_query", "") or scene.wikimedia_query).strip()
         logger.info("Génération visuel scène %d/%d...", scene.index, len(scenes))
 
-        # For scenes 2..N, prefer real HD stock video clips when Coverr/Pixabay/Pexels key is configured
-        if idx >= 1 and has_stock_api:
+        # For live-action formats (scenes 2..N), prefer real HD stock video clips when key is configured
+        if idx >= 1 and use_stock:
             fetched = _try_fetch_stock_video(
                 stock_query,
                 scene.wikimedia_query,
@@ -703,7 +705,7 @@ def generate_scene_images(
         image = _download_pollinations_image(scene.visual_prompt, seed=seed)
         source_used = "pollinations"
 
-        if image is None and idx == 0 and has_stock_api:
+        if image is None and idx == 0 and use_stock:
             fetched = _try_fetch_stock_video(
                 stock_query,
                 scene.wikimedia_query,

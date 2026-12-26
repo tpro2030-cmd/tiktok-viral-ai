@@ -330,6 +330,7 @@ def build_video(
     work_dir: Path,
     transition_sec: float = 0.25,
     tail_pad_sec: float = TAIL_PAD_SEC,
+    bgm_mood: str = "emotional_piano",
 ) -> Path:
     """Assemble hybrid video/image scenes, BGM+SFX mix, progress bar, and ASS into 1080x1920 MP4."""
     if len(scene_images) != len(scene_base_durations):
@@ -348,12 +349,12 @@ def build_video(
     eff_t = min(transition_sec, min(padded_durations) * 0.4) if len(padded_durations) > 1 else 0.0
     clip_durations, offsets = compute_xfade_plan(padded_durations, transition_sec=eff_t)
 
-    # Pass 1: Procedural suspense BGM + synchronized SFX + mix + -14 LUFS normalization
+    # Pass 1: Procedural BGM matching Viral Lab mood + synchronized SFX + mix + -14 LUFS normalization
     bgm_path = work_dir / "bgm_suspense.wav"
     sfx_path = work_dir / "sfx_transitions.wav"
     mid_twist = offsets[len(offsets) // 2] if len(offsets) >= 4 else None
-    generate_suspense_bed(total_dur, bgm_path, seed=abs(hash(output_mp4_path.stem)) % 100_000)
-    generate_transition_sfx(total_dur, offsets, sfx_path, mid_twist_time=mid_twist)
+    generate_suspense_bed(total_dur, bgm_path, seed=abs(hash(output_mp4_path.stem)) % 100_000, mood=bgm_mood)
+    generate_transition_sfx(total_dur, offsets, sfx_path, mid_twist_time=mid_twist, mood=bgm_mood)
 
     norm_audio_path = work_dir / "master_audio_norm.wav"
     _mix_and_normalize_audio(audio_path, bgm_path, sfx_path, norm_audio_path, pad_sec=effective_pad)
