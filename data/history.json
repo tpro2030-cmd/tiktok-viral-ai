@@ -213,5 +213,15 @@
     "source": "gemini_viral",
     "created_at": "2026-12-26T08:27:06.261659+00:00",
     "format_id": "arcane_series_dialogue"
+  },
+  {
+    "slug": "elle-envoie-un-sms-a-l-amant-de-sa-s-ur-par-erreur",
+    "title": "Elle envoie un SMS à l'amant de sa sœur par erreur",
+    "category": "SMS & Drame",
+    "source_url": "https://www.youtube.com/watch?v=26Cllxb-W7k",
+    "source": "youtube_viral",
+    "created_at": "2026-12-26T09:03:12.956201+00:00",
+    "youtube_video_id": "26Cllxb-W7k",
+    "format_id": "sms_drama_imessage"
   }
 ]
