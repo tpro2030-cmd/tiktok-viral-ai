@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-27T16:58:14.073558+00:00",
+  "updated_at": "2026-12-27T19:28:59.329894+00:00",
   "stats_scope_ready": true,
-  "last_digest_date": "20261226",
+  "last_digest_date": "20261227",
   "account": {
     "display_name": "Velox",
     "follower_count": 8,
     "following_count": 14,
-    "likes_count": 67,
-    "video_count": 11
+    "likes_count": 68,
+    "video_count": 12
   },
   "snapshots": [
     {
@@ -34,9 +34,9 @@
     {
       "date": "2026-12-27",
       "followers": 8,
-      "likes_total": 67,
-      "video_count": 11,
-      "avg_views": 228.4
+      "likes_total": 68,
+      "video_count": 12,
+      "avg_views": 221.0
     }
   ],
   "videos": [
@@ -76,12 +76,12 @@
       "duration": 27,
       "bucket": "short",
       "create_time": 1798306958,
-      "view_count": 236,
+      "view_count": 238,
       "like_count": 7,
       "comment_count": 0,
       "share_count": 0,
-      "score": 320.0,
-      "engagement_rate": 0.0297,
+      "score": 322.0,
+      "engagement_rate": 0.0294,
       "category": "Psychologie",
       "format_id": ""
     },
@@ -196,13 +196,28 @@
       "duration": 20,
       "bucket": "short",
       "create_time": 1798370251,
-      "view_count": 133,
+      "view_count": 178,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 133.0,
+      "score": 178.0,
       "engagement_rate": 0.0,
       "category": "",
+      "format_id": ""
+    },
+    {
+      "id": "7724031226364906785",
+      "title": "Cette technique oculaire force n'importe qui à se soumettre à votre autorité en quelques secondes. Tu oserais l'essayer ",
+      "duration": 21,
+      "bucket": "short",
+      "create_time": 1798391170,
+      "view_count": 93,
+      "like_count": 1,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 105.0,
+      "engagement_rate": 0.0108,
+      "category": "Faits insolites",
       "format_id": ""
     }
   ],
@@ -210,12 +225,12 @@
   "format_leaderboard": {
     "dark_psychology_fast": {
       "name": "Psychologie Rapide & Captivante (Cinéma HD)",
-      "runs_in_history": 6,
+      "runs_in_history": 7,
       "tracked_videos": 1,
       "max_views": 243,
       "avg_views": 243.0,
       "best_score": 303.0,
-      "last_tested_idx": 31
+      "last_tested_idx": 32
     },
     "sms_drama_imessage": {
       "name": "Conversation SMS / iMessage Dramatique",
