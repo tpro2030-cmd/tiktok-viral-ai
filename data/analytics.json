@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-26T19:28:29.561966+00:00",
+  "updated_at": "2026-12-27T11:00:27.627637+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261226",
   "account": {
     "display_name": "Velox",
-    "follower_count": 5,
+    "follower_count": 8,
     "following_count": 14,
-    "likes_count": 59,
-    "video_count": 9
+    "likes_count": 66,
+    "video_count": 10
   },
   "snapshots": [
     {
@@ -30,6 +30,13 @@
       "likes_total": 59,
       "video_count": 9,
       "avg_views": 209.2
+    },
+    {
+      "date": "2026-12-27",
+      "followers": 8,
+      "likes_total": 66,
+      "video_count": 10,
+      "avg_views": 233.1
     }
   ],
   "videos": [
@@ -62,6 +69,36 @@
       "engagement_rate": 0.0298,
       "category": "Psychologie",
       "format_id": ""
+    },
+    {
+      "id": "7723669538985790759",
+      "title": "Comment détruire un manipulateur avec son propre cerveau grâce au silence et à la neutralité. Tu oserais tester cette te",
+      "duration": 27,
+      "bucket": "short",
+      "create_time": 1798306958,
+      "view_count": 235,
+      "like_count": 7,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 319.0,
+      "engagement_rate": 0.0298,
+      "category": "Psychologie",
+      "format_id": ""
+    },
+    {
+      "id": "7723574881136200999",
+      "title": "Maîtrise l'ancrage spatial silencieux pour dominer n'importe quelle pièce sans dire un mot. Tu oserais tester cette tech",
+      "duration": 23,
+      "bucket": "short",
+      "create_time": 1798284920,
+      "view_count": 242,
+      "like_count": 4,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 290.0,
+      "engagement_rate": 0.0165,
+      "category": "Psychologie",
+      "format_id": "dark_psychology_fast"
     },
     {
       "id": "7723013695743331623",
@@ -139,33 +176,18 @@
       "format_id": ""
     },
     {
-      "id": "7723574881136200999",
-      "title": "Maîtrise l'ancrage spatial silencieux pour dominer n'importe quelle pièce sans dire un mot. Tu oserais tester cette tech",
-      "duration": 23,
+      "id": "7723703630607437095",
+      "title": "Découvre les secrets cachés derrière ton mois de naissance. Quel groupe possèdes-tu ? #velox #psychologie #psychologieno",
+      "duration": 25,
       "bucket": "short",
-      "create_time": 1798284920,
-      "view_count": 155,
+      "create_time": 1798314894,
+      "view_count": 195,
       "like_count": 1,
       "comment_count": 0,
       "share_count": 0,
-      "score": 167.0,
-      "engagement_rate": 0.0065,
-      "category": "Psychologie",
-      "format_id": "dark_psychology_fast"
-    },
-    {
-      "id": "7723669538985790759",
-      "title": "Comment détruire un manipulateur avec son propre cerveau grâce au silence et à la neutralité. Tu oserais tester cette te",
-      "duration": 27,
-      "bucket": "short",
-      "create_time": 1798306958,
-      "view_count": 69,
-      "like_count": 4,
-      "comment_count": 0,
-      "share_count": 0,
-      "score": 117.0,
-      "engagement_rate": 0.058,
-      "category": "Psychologie",
+      "score": 207.0,
+      "engagement_rate": 0.0051,
+      "category": "",
       "format_id": ""
     }
   ],
@@ -173,12 +195,12 @@
   "format_leaderboard": {
     "dark_psychology_fast": {
       "name": "Psychologie Rapide & Captivante (Cinéma HD)",
-      "runs_in_history": 4,
+      "runs_in_history": 5,
       "tracked_videos": 1,
-      "max_views": 155,
-      "avg_views": 155.0,
-      "best_score": 167.0,
-      "last_tested_idx": 29
+      "max_views": 242,
+      "avg_views": 242.0,
+      "best_score": 290.0,
+      "last_tested_idx": 30
     },
     "sms_drama_imessage": {
       "name": "Conversation SMS / iMessage Dramatique",
