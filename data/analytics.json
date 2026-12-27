@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-27T11:00:27.627637+00:00",
+  "updated_at": "2026-12-27T16:58:14.073558+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261226",
   "account": {
     "display_name": "Velox",
     "follower_count": 8,
     "following_count": 14,
-    "likes_count": 66,
-    "video_count": 10
+    "likes_count": 67,
+    "video_count": 11
   },
   "snapshots": [
     {
@@ -34,9 +34,9 @@
     {
       "date": "2026-12-27",
       "followers": 8,
-      "likes_total": 66,
-      "video_count": 10,
-      "avg_views": 233.1
+      "likes_total": 67,
+      "video_count": 11,
+      "avg_views": 228.4
     }
   ],
   "videos": [
@@ -76,12 +76,12 @@
       "duration": 27,
       "bucket": "short",
       "create_time": 1798306958,
-      "view_count": 235,
+      "view_count": 236,
       "like_count": 7,
       "comment_count": 0,
       "share_count": 0,
-      "score": 319.0,
-      "engagement_rate": 0.0298,
+      "score": 320.0,
+      "engagement_rate": 0.0297,
       "category": "Psychologie",
       "format_id": ""
     },
@@ -91,12 +91,12 @@
       "duration": 23,
       "bucket": "short",
       "create_time": 1798284920,
-      "view_count": 242,
-      "like_count": 4,
+      "view_count": 243,
+      "like_count": 5,
       "comment_count": 0,
       "share_count": 0,
-      "score": 290.0,
-      "engagement_rate": 0.0165,
+      "score": 303.0,
+      "engagement_rate": 0.0206,
       "category": "Psychologie",
       "format_id": "dark_psychology_fast"
     },
@@ -131,17 +131,32 @@
       "format_id": ""
     },
     {
+      "id": "7723703630607437095",
+      "title": "Découvre les secrets cachés derrière ton mois de naissance. Quel groupe possèdes-tu ? #velox #psychologie #psychologieno",
+      "duration": 25,
+      "bucket": "short",
+      "create_time": 1798314894,
+      "view_count": 240,
+      "like_count": 1,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 252.0,
+      "engagement_rate": 0.0042,
+      "category": "",
+      "format_id": ""
+    },
+    {
       "id": "7722922110250749223",
       "title": "Ces pièges psychologiques contrôlent vos choix au quotidien sans que vous le sachiez. Lequel utilisez-vous sans faire ex",
       "duration": 63,
       "bucket": "long",
       "create_time": 1798132931,
-      "view_count": 235,
+      "view_count": 236,
       "like_count": 1,
       "comment_count": 0,
       "share_count": 0,
-      "score": 247.0,
-      "engagement_rate": 0.0043,
+      "score": 248.0,
+      "engagement_rate": 0.0042,
       "category": "Psychologie",
       "format_id": ""
     },
@@ -176,17 +191,17 @@
       "format_id": ""
     },
     {
-      "id": "7723703630607437095",
-      "title": "Découvre les secrets cachés derrière ton mois de naissance. Quel groupe possèdes-tu ? #velox #psychologie #psychologieno",
-      "duration": 25,
+      "id": "7723941365259783457",
+      "title": "Maîtrise ton langage corporel et renverse le rapport de force dès aujourd'hui. #velox #psychologie #psychologienoire #ma",
+      "duration": 20,
       "bucket": "short",
-      "create_time": 1798314894,
-      "view_count": 195,
-      "like_count": 1,
+      "create_time": 1798370251,
+      "view_count": 133,
+      "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 207.0,
-      "engagement_rate": 0.0051,
+      "score": 133.0,
+      "engagement_rate": 0.0,
       "category": "",
       "format_id": ""
     }
@@ -195,12 +210,12 @@
   "format_leaderboard": {
     "dark_psychology_fast": {
       "name": "Psychologie Rapide & Captivante (Cinéma HD)",
-      "runs_in_history": 5,
+      "runs_in_history": 6,
       "tracked_videos": 1,
-      "max_views": 242,
-      "avg_views": 242.0,
-      "best_score": 290.0,
-      "last_tested_idx": 30
+      "max_views": 243,
+      "avg_views": 243.0,
+      "best_score": 303.0,
+      "last_tested_idx": 31
     },
     "sms_drama_imessage": {
       "name": "Conversation SMS / iMessage Dramatique",
