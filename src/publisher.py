@@ -356,10 +356,25 @@ def _init_inbox_draft(
     return False, "", "", _format_tiktok_error(resp, data)
 
 
+_NON_RETRYABLE_INBOX_MARKERS: tuple[str, ...] = (
+    "spam_risk",
+    "access_token_invalid",
+    "scope_not_authorized",
+    "unaudited_client",
+    "invalid_param",
+)
+
+
+def _is_non_retryable_inbox_error(err: str) -> bool:
+    """Return True for TikTok API errors where retrying immediately cannot succeed."""
+    lower = (err or "").lower()
+    return any(marker in lower for marker in _NON_RETRYABLE_INBOX_MARKERS)
+
+
 def _poll_publish_status(
     access_token: str,
     publish_id: str,
-    max_polls: int = 12,
+    max_polls: int = 30,
     poll_interval_sec: float = 5.0,
 ) -> str:
     """Poll TikTok publish status endpoint and log progress/final state."""
@@ -487,32 +502,95 @@ def publish_video(
     else:
         logger.warning("Direct Post TikTok refusé/indisponible (%s) — fallback vers Inbox Draft.", direct_err)
 
-    # 3. Automatic fallback: Inbox Draft (video.upload)
-    inbox_ok, inbox_url, inbox_id, inbox_err = _init_inbox_draft(
-        access_token=access_token,
-        video_size=video_size,
-        chunk_size=chunk_size,
-        total_chunk_count=total_chunks,
-    )
-    if not inbox_ok:
-        msg = f"Échec Direct Post ({direct_err}) ET échec Inbox Draft ({inbox_err})."
-        logger.error(msg)
-        return PublishResult(
-            published=False,
-            skipped=False,
-            mode="failed",
-            token_refreshed=token_refreshed,
-            message=msg,
-        )
+    # 3. Automatic fallback: Inbox Draft (video.upload) with 2-attempt retry & extended polling
+    max_inbox_attempts = 2
+    poll_limits = (30, 24)
+    last_inbox_err = ""
+    last_inbox_id = ""
+    last_status = ""
 
-    try:
-        _upload_chunks(inbox_url, video_path, video_size, byte_ranges)
-        status = _poll_publish_status(access_token, inbox_id)
-        if status == "FAILED":
-            msg = f"Inbox Draft TikTok échoué après upload (publish_id={inbox_id}, status={status})."
-            logger.error(msg)
+    for attempt in range(1, max_inbox_attempts + 1):
+        inbox_ok, inbox_url, inbox_id, inbox_err = _init_inbox_draft(
+            access_token=access_token,
+            video_size=video_size,
+            chunk_size=chunk_size,
+            total_chunk_count=total_chunks,
+        )
+        if not inbox_ok:
+            last_inbox_err = inbox_err
+            if _is_non_retryable_inbox_error(inbox_err) or attempt >= max_inbox_attempts:
+                msg = f"Échec Direct Post ({direct_err}) ET échec Inbox Draft ({inbox_err})."
+                logger.error(msg)
+                return PublishResult(
+                    published=False,
+                    skipped=False,
+                    mode="failed",
+                    token_refreshed=token_refreshed,
+                    message=msg,
+                )
+            logger.warning(
+                "Inbox Draft init échoué (%s) — nouvelle tentative automatique (%d/%d)...",
+                inbox_err,
+                attempt + 1,
+                max_inbox_attempts,
+            )
+            time.sleep(5)
+            continue
+
+        last_inbox_id = inbox_id
+        try:
+            _upload_chunks(inbox_url, video_path, video_size, byte_ranges)
+            status = _poll_publish_status(
+                access_token,
+                inbox_id,
+                max_polls=poll_limits[attempt - 1],
+            )
+            last_status = status
+            if status in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                msg = (
+                    f"Vidéo confirmée dans TikTok Inbox "
+                    f"(publish_id={inbox_id}, status={status}, tentative {attempt}/{max_inbox_attempts})."
+                )
+                logger.info(msg)
+                return PublishResult(
+                    published=True,
+                    skipped=False,
+                    mode="inbox_draft",
+                    publish_id=inbox_id,
+                    status=status,
+                    token_refreshed=token_refreshed,
+                    message=msg,
+                )
+
+            if attempt < max_inbox_attempts:
+                logger.warning(
+                    "Inbox Draft bloqué/échoué (%s) après polling — nouvelle tentative automatique (%d/%d)...",
+                    status,
+                    attempt + 1,
+                    max_inbox_attempts,
+                )
+                time.sleep(5)
+                continue
+
+            if status == "FAILED":
+                msg = f"Inbox Draft TikTok échoué après upload (publish_id={inbox_id}, status={status})."
+                logger.error(msg)
+                return PublishResult(
+                    published=False,
+                    skipped=False,
+                    mode="inbox_draft",
+                    publish_id=inbox_id,
+                    status=status,
+                    token_refreshed=token_refreshed,
+                    message=msg,
+                )
+            msg = (
+                f"Vidéo envoyée en brouillon TikTok Inbox mais non confirmée "
+                f"(publish_id={inbox_id}, status={status})."
+            )
+            logger.warning(msg)
             return PublishResult(
-                published=False,
+                published=True,
                 skipped=False,
                 mode="inbox_draft",
                 publish_id=inbox_id,
@@ -520,28 +598,40 @@ def publish_video(
                 token_refreshed=token_refreshed,
                 message=msg,
             )
-        msg = f"Vidéo envoyée en brouillon TikTok Inbox (publish_id={inbox_id}, status={status})."
-        logger.info(msg)
-        return PublishResult(
-            published=True,
-            skipped=False,
-            mode="inbox_draft",
-            publish_id=inbox_id,
-            status=status,
-            token_refreshed=token_refreshed,
-            message=msg,
-        )
-    except Exception as exc:
-        msg = f"Échec upload Inbox Draft TikTok (publish_id={inbox_id}) : {exc}"
-        logger.error(msg)
-        return PublishResult(
-            published=False,
-            skipped=False,
-            mode="failed",
-            publish_id=inbox_id,
-            token_refreshed=token_refreshed,
-            message=msg,
-        )
+        except Exception as exc:
+            last_inbox_err = str(exc)
+            if attempt < max_inbox_attempts:
+                logger.warning(
+                    "Erreur upload Inbox Draft TikTok (tentative %d/%d, publish_id=%s) : %s — nouvel essai...",
+                    attempt,
+                    max_inbox_attempts,
+                    inbox_id,
+                    exc,
+                )
+                time.sleep(5)
+                continue
+            msg = f"Échec upload Inbox Draft TikTok (publish_id={inbox_id}) : {exc}"
+            logger.error(msg)
+            return PublishResult(
+                published=False,
+                skipped=False,
+                mode="failed",
+                publish_id=inbox_id,
+                token_refreshed=token_refreshed,
+                message=msg,
+            )
+
+    # Defensive fallback (loop always returns)
+    msg = f"Échec Inbox Draft TikTok ({last_inbox_err or last_status})."
+    return PublishResult(
+        published=False,
+        skipped=False,
+        mode="failed",
+        publish_id=last_inbox_id,
+        status=last_status,
+        token_refreshed=token_refreshed,
+        message=msg,
+    )
 
 
 def _check_token_format(name: str, value: str, *, is_access_token: bool = False) -> list[str]:

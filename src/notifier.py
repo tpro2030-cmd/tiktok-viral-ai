@@ -145,8 +145,6 @@ def send_caption_notification(
 
     Never logs the private NTFY_TOPIC or full URL, and never raises so the pipeline cannot break.
     """
-    del publish_note  # Keep notification body strictly copy-ready (description + hashtags only).
-
     topic, server = _resolve_ntfy_target()
     if not topic:
         logger.info("Notification téléphone ignorée (NTFY_TOPIC non configuré).")
@@ -157,7 +155,13 @@ def send_caption_notification(
         logger.warning("Notification téléphone ignorée (description et hashtags vides).")
         return False
 
-    header_title = _sanitize_http_header(f"Velox pret ({duration_sec:.0f}s) - {cover_title or title}")
+    confirmed_tiktok = any(tok in (publish_note or "") for tok in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"))
+    label_title = cover_title or title
+    if confirmed_tiktok:
+        header_title = _sanitize_http_header(f"Velox OK TikTok ({duration_sec:.0f}s) - {label_title}")
+    else:
+        header_title = _sanitize_http_header(f"Velox (lien GitHub) ({duration_sec:.0f}s) - {label_title}")
+
     headers = {
         "User-Agent": HTTP_HEADERS["User-Agent"],
         "Content-Type": "text/plain; charset=utf-8",
@@ -165,6 +169,12 @@ def send_caption_notification(
         "Tags": "clapper,sparkles",
         "Priority": "default",
     }
+    if not confirmed_tiktok:
+        repo = os.getenv("GITHUB_REPOSITORY", "").strip()
+        run_id = os.getenv("GITHUB_RUN_ID", "").strip()
+        if repo and run_id:
+            headers["Actions"] = f"view, Ouvrir Video GitHub, https://github.com/{repo}/actions/runs/{run_id}"
+
     return _send_ntfy_request(
         "POST",
         f"{server}/{topic}",
