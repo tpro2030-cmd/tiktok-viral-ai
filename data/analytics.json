@@ -1,13 +1,13 @@
 {
-  "updated_at": "2026-12-27T19:28:59.329894+00:00",
+  "updated_at": "2026-12-28T11:17:29.794010+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261227",
   "account": {
     "display_name": "Velox",
-    "follower_count": 8,
+    "follower_count": 9,
     "following_count": 14,
-    "likes_count": 68,
-    "video_count": 12
+    "likes_count": 74,
+    "video_count": 13
   },
   "snapshots": [
     {
@@ -37,6 +37,13 @@
       "likes_total": 68,
       "video_count": 12,
       "avg_views": 221.0
+    },
+    {
+      "date": "2026-12-28",
+      "followers": 9,
+      "likes_total": 74,
+      "video_count": 13,
+      "avg_views": 239.4
     }
   ],
   "videos": [
@@ -46,12 +53,12 @@
       "duration": 62,
       "bucket": "long",
       "create_time": 1798112667,
-      "view_count": 241,
+      "view_count": 247,
       "like_count": 14,
       "comment_count": 0,
       "share_count": 0,
-      "score": 409.0,
-      "engagement_rate": 0.0581,
+      "score": 415.0,
+      "engagement_rate": 0.0567,
       "category": "",
       "format_id": ""
     },
@@ -71,17 +78,32 @@
       "format_id": ""
     },
     {
+      "id": "7724069554099424545",
+      "title": "Découvre cette technique de psychologie noire pour piéger un menteur en silence. Oserais-tu l'utiliser ? #velox #psychol",
+      "duration": 24,
+      "bucket": "short",
+      "create_time": 1798400094,
+      "view_count": 246,
+      "like_count": 3,
+      "comment_count": 0,
+      "share_count": 1,
+      "score": 342.0,
+      "engagement_rate": 0.0244,
+      "category": "",
+      "format_id": ""
+    },
+    {
       "id": "7723669538985790759",
       "title": "Comment détruire un manipulateur avec son propre cerveau grâce au silence et à la neutralité. Tu oserais tester cette te",
       "duration": 27,
       "bucket": "short",
       "create_time": 1798306958,
-      "view_count": 238,
+      "view_count": 239,
       "like_count": 7,
       "comment_count": 0,
       "share_count": 0,
-      "score": 322.0,
-      "engagement_rate": 0.0294,
+      "score": 323.0,
+      "engagement_rate": 0.0293,
       "category": "Psychologie",
       "format_id": ""
     },
@@ -99,6 +121,21 @@
       "engagement_rate": 0.0206,
       "category": "Psychologie",
       "format_id": "dark_psychology_fast"
+    },
+    {
+      "id": "7724031226364906785",
+      "title": "Cette technique oculaire force n'importe qui à se soumettre à votre autorité en quelques secondes. Tu oserais l'essayer ",
+      "duration": 21,
+      "bucket": "short",
+      "create_time": 1798391170,
+      "view_count": 235,
+      "like_count": 4,
+      "comment_count": 0,
+      "share_count": 0,
+      "score": 283.0,
+      "engagement_rate": 0.017,
+      "category": "Faits insolites",
+      "format_id": ""
     },
     {
       "id": "7723013695743331623",
@@ -151,11 +188,11 @@
       "duration": 63,
       "bucket": "long",
       "create_time": 1798132931,
-      "view_count": 236,
+      "view_count": 238,
       "like_count": 1,
       "comment_count": 0,
       "share_count": 0,
-      "score": 248.0,
+      "score": 250.0,
       "engagement_rate": 0.0042,
       "category": "Psychologie",
       "format_id": ""
@@ -196,28 +233,13 @@
       "duration": 20,
       "bucket": "short",
       "create_time": 1798370251,
-      "view_count": 178,
+      "view_count": 241,
       "like_count": 0,
       "comment_count": 0,
       "share_count": 0,
-      "score": 178.0,
+      "score": 241.0,
       "engagement_rate": 0.0,
       "category": "",
-      "format_id": ""
-    },
-    {
-      "id": "7724031226364906785",
-      "title": "Cette technique oculaire force n'importe qui à se soumettre à votre autorité en quelques secondes. Tu oserais l'essayer ",
-      "duration": 21,
-      "bucket": "short",
-      "create_time": 1798391170,
-      "view_count": 93,
-      "like_count": 1,
-      "comment_count": 0,
-      "share_count": 0,
-      "score": 105.0,
-      "engagement_rate": 0.0108,
-      "category": "Faits insolites",
       "format_id": ""
     }
   ],
@@ -225,12 +247,12 @@
   "format_leaderboard": {
     "dark_psychology_fast": {
       "name": "Psychologie Rapide & Captivante (Cinéma HD)",
-      "runs_in_history": 7,
+      "runs_in_history": 8,
       "tracked_videos": 1,
       "max_views": 243,
       "avg_views": 243.0,
       "best_score": 303.0,
-      "last_tested_idx": 32
+      "last_tested_idx": 33
     },
     "sms_drama_imessage": {
       "name": "Conversation SMS / iMessage Dramatique",

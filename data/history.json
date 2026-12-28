@@ -312,5 +312,15 @@
     "created_at": "2026-12-27T19:32:30.285006+00:00",
     "youtube_video_id": "nNSwdeUgiNk",
     "format_id": "dark_psychology_fast"
+  },
+  {
+    "slug": "le-piege-de-la-poignee-de-main-inversee",
+    "title": "Le piège de la poignée de main inversée",
+    "category": "Psychologie",
+    "source_url": "https://www.youtube.com/watch?v=SMOL2zrnOTQ",
+    "source": "youtube_viral",
+    "created_at": "2026-12-28T11:18:26.657476+00:00",
+    "youtube_video_id": "SMOL2zrnOTQ",
+    "format_id": "dark_psychology_fast"
   }
 ]
