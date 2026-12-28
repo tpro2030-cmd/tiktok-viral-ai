@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-28T11:17:29.794010+00:00",
+  "updated_at": "2026-12-28T11:58:41.842827+00:00",
   "stats_scope_ready": true,
   "last_digest_date": "20261227",
   "account": {
@@ -247,12 +247,12 @@
   "format_leaderboard": {
     "dark_psychology_fast": {
       "name": "Psychologie Rapide & Captivante (Cinéma HD)",
-      "runs_in_history": 8,
+      "runs_in_history": 9,
       "tracked_videos": 1,
       "max_views": 243,
       "avg_views": 243.0,
       "best_score": 303.0,
-      "last_tested_idx": 33
+      "last_tested_idx": 34
     },
     "sms_drama_imessage": {
       "name": "Conversation SMS / iMessage Dramatique",
