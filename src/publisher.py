@@ -562,17 +562,15 @@ def publish_video(
                     message=msg,
                 )
 
-            if attempt < max_inbox_attempts:
-                logger.warning(
-                    "Inbox Draft bloqué/échoué (%s) après polling — nouvelle tentative automatique (%d/%d)...",
-                    status,
-                    attempt + 1,
-                    max_inbox_attempts,
-                )
-                time.sleep(5)
-                continue
-
             if status == "FAILED":
+                if attempt < max_inbox_attempts:
+                    logger.warning(
+                        "Inbox Draft TikTok échoué (FAILED) après polling — nouvelle tentative automatique (%d/%d)...",
+                        attempt + 1,
+                        max_inbox_attempts,
+                    )
+                    time.sleep(5)
+                    continue
                 msg = f"Inbox Draft TikTok échoué après upload (publish_id={inbox_id}, status={status})."
                 logger.error(msg)
                 return PublishResult(
@@ -584,9 +582,11 @@ def publish_video(
                     token_refreshed=token_refreshed,
                     message=msg,
                 )
+
+            # Upload 100% received by TikTok; retrying PROCESSING_UPLOAD would send a duplicate draft and burn 24h quota
             msg = (
-                f"Vidéo envoyée en brouillon TikTok Inbox mais non confirmée "
-                f"(publish_id={inbox_id}, status={status})."
+                f"Upload 100% reçu par TikTok (publish_id={inbox_id}, status={status}) : "
+                f"traitement en cours côté serveurs TikTok, pas de doublon envoyé."
             )
             logger.warning(msg)
             return PublishResult(
