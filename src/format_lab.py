@@ -58,9 +58,10 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
             "hyper-detailed, 8k, vertical 9:16 composition, no text, no watermark"
         ),
         character_guidance=(
-            "Cible en stock_video_query des plans cinéma HD dynamiques avec de vrais acteurs "
-            "(ex: 'confident man dark suit', 'serious eye contact night', 'woman walking city night', "
-            "'intense face shadow', 'luxury car night', 'chess strategy dark'). Change de plan visuel à chaque scène."
+            "Suis STRICTEMENT l'univers visuel unique fourni pour cette vidéo (éclairage, décor, ambiance) "
+            "et fournis en `stock_video_query` des requêtes simples en ANGLAIS (2 à 3 mots) DIFFÉRENTES "
+            "pour chaque scène. Évite les clichés répétés ('dark suit', 'chess', 'luxury car') sauf si "
+            "l'univers du jour le demande."
         ),
         story_rules=(
             "- **Format ultra-nerveux 20 à 25 secondes** : ZÉRO blabla, ZÉRO intro molle, chaque phrase claque !\n"
@@ -69,21 +70,24 @@ VIRAL_FORMATS: tuple[FormatSpec, ...] = (
             "*« 3 secondes de silence suffisent pour faire craquer un menteur… »*, "
             "*« Voici le signe silencieux qu'une personne te jalouse en secret… »*).\n"
             "- **Scènes 2 à 7 — Rythme accéléré (6 à 8 mots par scène) :** déroule une technique ou vérité "
-            "psychologique concrète, immédiatement applicable (psychologie noire, contrôle du silence, "
-            "langage corporel, forcer le respect, charisme froid, détecter la manipulation).\n"
+            "psychologique concrète, immédiatement applicable (biais cognitif, langage corporel inédit, "
+            "négociation, dynamique sociale, défense contre la manipulation, charisme calme).\n"
             "- **Dernière scène — Chute choc + question clivante :** lance un débat rapide "
             "(*« Tu oserais utiliser ça ? OUI ou NON en commentaire — abonne-toi à Velox ! »*)."
         ),
         topic_prompt_rules=(
-            "Propose 6 sujets viraux de psychologie humaine et psychologie noire ultra-concrets "
-            "(inverser une humiliation, dominer une pièce par le silence, repérer un menteur ou un jaloux, "
-            "forcer le respect sans crier, charisme silencieux, pièges mentaux du quotidien). "
-            "Chaque titre doit promettre un secret psychologique immédiat et irrésistible."
+            "Propose 6 sujets viraux de psychologie humaine ultra-concrets et **100 % INÉDITS** "
+            "(biais cognitifs, psychologie de l'attachement, négociation, signaux corporels méconnus, "
+            "dynamique de groupe, force mentale, défense contre la manipulation, charisme calme, faux alliés). "
+            "Chaque titre doit apporter un angle ou mécanisme NOUVEAU — jamais de redondance avec l'historique."
         ),
         youtube_queries=(
-            "dark psychology tricks manipulation secrets #shorts",
-            "psychology facts human behavior respect silence #shorts",
-            "how to command respect psychology body language #shorts",
+            "cognitive bias psychology facts mind #shorts",
+            "social psychology persuasion human behavior #shorts",
+            "subtle body language signs psychology #shorts",
+            "emotional intelligence boundaries manipulation defense #shorts",
+            "psychology negotiation respect confidence #shorts",
+            "attachment psychology relationships truth #shorts",
         ),
         tts_voice="fr-FR-HenriNeural",
         tts_rate="+18%",
@@ -765,3 +769,119 @@ def record_series_episode(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return state
+
+
+PSYCHOLOGY_SUBTHEMES: tuple[tuple[str, str], ...] = (
+    (
+        "Biais cognitifs du quotidien",
+        "effet Halo, biais de confirmation, effet Benjamin Franklin, effet Zeigarnik, effet Spotlight, effet Barnum",
+    ),
+    (
+        "Psychologie de l'attachement & séduction",
+        "distance émotionnelle, effet de rareté, signaux involontaires d'intérêt, psychologie de la rupture",
+    ),
+    (
+        "Négociation & persuasion éthique",
+        "effet d'ancrage, effet leurre, pied-dans-la-porte, poser un refus ferme sans culpabiliser",
+    ),
+    (
+        "Micro-expressions & signaux corporels inédits",
+        "orientation des pieds, rythme de clignement, micro-tension des épaules, débit de voix — SANS répéter le regard fixe ou triangulaire",
+    ),
+    (
+        "Dynamique de groupe & influence sociale",
+        "effet spectateur, conformisme d'Asch, capter l'attention en réunion sans élever la voix",
+    ),
+    (
+        "Force mentale & anti-auto-sabotage",
+        "procrastination émotionnelle, syndrome de l'imposteur, recadrage cognitif en 10 secondes",
+    ),
+    (
+        "Défense contre la manipulation subtile",
+        "gaslighting, culpabilisation passive-agressive, love bombing, triangulation — avec parade concrète",
+    ),
+    (
+        "Mémoire, attention & influence invisible",
+        "effet de primauté et de récence, pourquoi le cerveau obsède sur les tâches inachevées, ancrage sensoriel",
+    ),
+    (
+        "Charisme calme & prise de parole",
+        "pouvoir de la question ouverte, pause maîtrisée, gérer le stress instantanément",
+    ),
+    (
+        "Amitié, loyauté & faux alliés",
+        "test de la bonne nouvelle, repérer l'envie déguisée en conseil, poser des limites saines",
+    ),
+    (
+        "Décisions sous pression & sang-froid",
+        "biais des coûts irrécupérables, paralysie du choix, garder la maîtrise face à la provocation",
+    ),
+    (
+        "Approfondissement / Niveau 2 inédit",
+        "compléter un thème populaire sous un angle opposé ou l'erreur cachée que font ceux qui l'appliquent mal — avec une mécanique 100 % nouvelle",
+    ),
+)
+
+VISUAL_WORLDS: tuple[dict[str, str], ...] = (
+    {
+        "name": "Café urbain sous la pluie",
+        "lighting": "warm amber café lights, rainy window reflections",
+        "stock_examples": "coffee shop conversation, rain window city, person thinking cafe, urban crosswalk rain",
+        "avoid": "dark suit, chess board, luxury sports car",
+    },
+    {
+        "name": "Architecture vitrée & lumière dorée",
+        "lighting": "crisp golden hour sunlight, modern glass architecture",
+        "stock_examples": "sunlight modern office, person walking golden hour, glass building reflection, confident walk daylight",
+        "avoid": "dark alley, neon rain, chess board",
+    },
+    {
+        "name": "Nuit néon & métropole",
+        "lighting": "electric cyan and amber neon night reflections",
+        "stock_examples": "neon street night walk, subway train window night, city night bokeh, night rain street",
+        "avoid": "office desk, sunny beach, dark suit",
+    },
+    {
+        "name": "Bureau cinéma & bibliothèque",
+        "lighting": "warm desk lamp chiaroscuro, wood and books",
+        "stock_examples": "library reading moody, writing notebook lamp, antique clock closeup, thoughtful portrait warm light",
+        "avoid": "neon street, crowded mall, luxury car",
+    },
+    {
+        "name": "Côte brumeuse & grands espaces",
+        "lighting": "misty slate-blue coastal daylight, cinematic wind",
+        "stock_examples": "ocean waves mist, person looking horizon, misty forest path, wind hair dramatic sky",
+        "avoid": "boardroom, neon street, dark suit",
+    },
+    {
+        "name": "Salle de réunion & foule dynamique",
+        "lighting": "cool contemporary corporate cinema, sharp depth of field",
+        "stock_examples": "business meeting tension, crowded street timelapse, handshake office daylight, elevator mirror reflection",
+        "avoid": "beach sunset, antique library, neon rain",
+    },
+    {
+        "name": "Appartement clair-obscur & fenêtre",
+        "lighting": "sunbeams through window blinds, intimate 35mm realism",
+        "stock_examples": "window shadow portrait, morning light apartment, mirror reflection thinking, hands holding cup",
+        "avoid": "luxury car, chess board, crowded subway",
+    },
+    {
+        "name": "Train & voyage nocturne",
+        "lighting": "moving train lights, airport corridor motion",
+        "stock_examples": "train window night lights, airport terminal walking, highway sunset drive, silhouette station platform",
+        "avoid": "library books, coffee cup, dark suit",
+    },
+)
+
+
+def pick_psychology_subtheme(history: Sequence[dict[str, Any]] | None) -> tuple[str, str]:
+    """Deterministically rotate through the 12 complementary Psychology sub-themes."""
+    idx = len(history or []) % len(PSYCHOLOGY_SUBTHEMES)
+    return PSYCHOLOGY_SUBTHEMES[idx]
+
+
+def pick_visual_world(history: Sequence[dict[str, Any]] | None) -> dict[str, str]:
+    """Deterministically rotate through the 8 distinct live-action cinematic visual worlds."""
+    idx = len(history or []) % len(VISUAL_WORLDS)
+    return VISUAL_WORLDS[idx]
+

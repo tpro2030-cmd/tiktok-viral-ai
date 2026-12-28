@@ -46,6 +46,7 @@ from src.format_lab import (
     FormatSpec,
     choose_format_for_run,
     load_series_state,
+    pick_visual_world,
     record_series_episode,
 )
 from src.notifier import (
@@ -327,6 +328,24 @@ def _produce_single_video(
         except Exception as exc:
             logger.warning("Impossible de générer la carte Story (%s).", type(exc).__name__)
     else:
+        visual_world: dict[str, str] | None = None
+        if format_spec is not None and format_spec.id == "dark_psychology_fast":
+            visual_world = pick_visual_world(history)
+            logger.info("Univers visuel unique : %s", visual_world["name"])
+
+        recent_lines = []
+        for entry in history[-8:]:
+            if isinstance(entry, dict) and entry.get("title"):
+                t_s = str(entry.get("title", "")).strip()
+                a_s = str(entry.get("angle", "") or "").strip()
+                recent_lines.append(f"- {t_s}" + (f" ({a_s})" if a_s else ""))
+        recent_topics_block = (
+            "ANTI-REDONDANCE ÉDITORIALE (ne recycle JAMAIS ces conseils ou chutes récentes) :\n"
+            + "\n".join(recent_lines)
+            if recent_lines
+            else ""
+        )
+
         # 1. Scriptwriting (gemini-3.5-flash-lite, calibrated to active Viral Lab format)
         script = generate_script(
             topic,
@@ -334,6 +353,8 @@ def _produce_single_video(
             optimization_block=optimization_block,
             format_spec=format_spec,
             series_context=series_context,
+            visual_world=visual_world,
+            recent_topics_block=recent_topics_block,
         )
 
         # 2. Expressive French TTS matching the active Viral Lab format (or multi-voice dialogue!)
@@ -375,6 +396,8 @@ def _produce_single_video(
                 optimization_block=optimization_block,
                 format_spec=format_spec,
                 series_context=series_context,
+                visual_world=visual_world,
+                recent_topics_block=recent_topics_block,
             )
             expanded_audio_path = job_work_dir / "narration_expanded.mp3"
             if is_multi_voice:
@@ -411,6 +434,8 @@ def _produce_single_video(
                 optimization_block=optimization_block,
                 format_spec=format_spec,
                 series_context=series_context,
+                visual_world=visual_world,
+                recent_topics_block=recent_topics_block,
             )
             trimmed_audio_path = job_work_dir / "narration_trimmed.mp3"
             if is_multi_voice:

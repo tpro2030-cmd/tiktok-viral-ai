@@ -322,6 +322,8 @@ def _build_base_prompt(
     optimization_block: str = "",
     format_spec: object = None,
     series_context: str = "",
+    visual_world: dict[str, str] | None = None,
+    recent_topics_block: str = "",
 ) -> str:
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
     words_label = target_words or f"{profile['min_words']} à {profile['max_words']}"
@@ -335,6 +337,17 @@ def _build_base_prompt(
     format_tag = "format court ultra-nerveux" if video_format == "short" else "format monétisable TikTok > 1 minute"
     opt_section = f"\n{optimization_block.strip()}\n" if optimization_block.strip() else ""
     series_section = f"\n{series_context.strip()}\n" if series_context.strip() else ""
+    world_section = ""
+    if isinstance(visual_world, dict) and visual_world.get("name"):
+        world_section = (
+            f"\nUNIVERS VISUEL UNIQUE DE CETTE VIDÉO (anti déjà-vu) :\n"
+            f"- Décor & ambiance : **{visual_world['name']}** ({visual_world.get('lighting', '')})\n"
+            f"- Exemples `stock_video_query` (2–3 mots anglais, adapte et VARIE à chaque scène) : "
+            f"`{visual_world.get('stock_examples', '')}`\n"
+            f"- À ÉVITER sur cette vidéo : `{visual_world.get('avoid', '')}`\n"
+            f"- Chaque scène DOIT utiliser un `stock_video_query` DIFFÉRENT — ne réutilise jamais le même plan ni les clichés 'dark suit / chess' d'une vidéo à l'autre !\n"
+        )
+    anti_redundancy_section = f"\n{recent_topics_block.strip()}\n" if recent_topics_block.strip() else ""
 
     if format_spec is not None:
         is_multi = bool(getattr(format_spec, "multi_voice", False))
@@ -366,7 +379,7 @@ SUJET : {topic.title}
 ACCROCHE / ANGLE : {topic.angle}
 CONCEPT & DÉTAILS :
 {topic.context_facts}
-{series_section}{opt_section}
+{series_section}{world_section}{anti_redundancy_section}{opt_section}
 {expand_note}
 
 RÈGLES DU FORMAT ({format_spec.name}) :
@@ -511,6 +524,8 @@ def generate_script(
     optimization_block: str = "",
     format_spec: object = None,
     series_context: str = "",
+    visual_world: dict[str, str] | None = None,
+    recent_topics_block: str = "",
 ) -> VideoScript:
     """Generate a punchy French TikTok script calibrated for 'short' or 'long' and the active Viral Lab format."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -533,6 +548,8 @@ def generate_script(
             optimization_block=optimization_block,
             format_spec=format_spec,
             series_context=series_context,
+            visual_world=visual_world,
+            recent_topics_block=recent_topics_block,
         ),
         topic,
         max_scenes=max_sc,
@@ -558,6 +575,8 @@ def generate_script(
                 optimization_block=optimization_block,
                 format_spec=format_spec,
                 series_context=series_context,
+                visual_world=visual_world,
+                recent_topics_block=recent_topics_block,
             ),
             topic,
             temperature=0.75,
@@ -586,6 +605,8 @@ def expand_script_for_duration(
     optimization_block: str = "",
     format_spec: object = None,
     series_context: str = "",
+    visual_world: dict[str, str] | None = None,
+    recent_topics_block: str = "",
 ) -> VideoScript:
     """Expand script if synthesized voice-over falls below the active profile floor."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -619,6 +640,8 @@ def expand_script_for_duration(
             optimization_block=optimization_block,
             format_spec=format_spec,
             series_context=series_context,
+            visual_world=visual_world,
+            recent_topics_block=recent_topics_block,
         ),
         script.topic,
         temperature=0.75,
@@ -637,6 +660,8 @@ def trim_script_for_duration(
     optimization_block: str = "",
     format_spec: object = None,
     series_context: str = "",
+    visual_world: dict[str, str] | None = None,
+    recent_topics_block: str = "",
 ) -> VideoScript:
     """Tighten script slightly if synthesized voice-over exceeds the active profile ceiling."""
     profile = DURATION_PROFILES.get(video_format, DURATION_PROFILES["long"])
@@ -645,7 +670,7 @@ def trim_script_for_duration(
     else:
         min_sc = int(profile["min_scenes"])
         max_sc = int(profile["max_scenes"])
-    low_w = max(75, int(profile["min_words"]) - 5)
+    low_w = max(44, int(profile["min_words"]) - 5)
     high_w = max(low_w + 10, int(profile["max_words"]) - 8)
     dur_min = int(float(profile["target_min_duration_sec"]))
     dur_max = int(float(profile["target_max_duration_sec"]))
@@ -670,6 +695,8 @@ def trim_script_for_duration(
             optimization_block=optimization_block,
             format_spec=format_spec,
             series_context=series_context,
+            visual_world=visual_world,
+            recent_topics_block=recent_topics_block,
         ),
         script.topic,
         temperature=0.7,

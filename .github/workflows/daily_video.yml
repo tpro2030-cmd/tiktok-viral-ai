@@ -142,8 +142,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet data/history.json data/analytics.json data/series_state.json docs/stories || [ -n "$(git status --porcelain data/analytics.json data/series_state.json docs/stories)" ]; then
+          if ! git diff --quiet data/history.json data/analytics.json data/series_state.json data/used_visuals.json docs/stories || [ -n "$(git status --porcelain data/analytics.json data/series_state.json data/used_visuals.json docs/stories)" ]; then
             git add data/history.json data/analytics.json data/series_state.json
+            [ -f data/used_visuals.json ] && git add data/used_visuals.json || true
             git add -A docs/stories
             git commit -m "chore: update history, analytics, series & story cards [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}" || true

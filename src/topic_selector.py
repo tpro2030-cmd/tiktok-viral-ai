@@ -156,19 +156,52 @@ def save_history(history: list[dict[str, Any]], history_path: Path = HISTORY_FIL
     )
 
 
+TOPIC_GENERIC_WORDS: set[str] = {
+    "psychologie",
+    "psychologique",
+    "technique",
+    "regle",
+    "piege",
+    "tactique",
+    "comment",
+    "astuce",
+    "secret",
+    "mental",
+    "mentale",
+    "detruire",
+    "dominer",
+    "utiliser",
+    "instantanement",
+    "secondes",
+    "nimporte",
+    "monde",
+    "personne",
+    "vraie",
+    "faire",
+    "pouvoir",
+}
+
+
+def _core_concept_tokens(text: str) -> set[str]:
+    """Return distinctive topic concept tokens with generic Psychology framing words removed."""
+    return _normalize_tokens(text) - TOPIC_GENERIC_WORDS
+
+
 def is_duplicate(
     title: str,
     slug: str,
     history: list[dict[str, Any]],
     youtube_video_id: str = "",
 ) -> bool:
-    """Return True if a candidate matches an already-processed topic (legacy & Velox schema)."""
+    """Return True if a candidate matches or semantically duplicates an already-processed topic."""
     candidate_slug = slugify(slug or title)
     candidate_norm = _strip_accents(title).lower().strip()
     candidate_tokens = _normalize_tokens(title)
+    cand_core = _core_concept_tokens(title)
     vid = youtube_video_id.strip()
+    total_hist = len(history)
 
-    for entry in history:
+    for idx, entry in enumerate(history):
         if not isinstance(entry, dict):
             continue
         if vid and str(entry.get("youtube_video_id", "")).strip() == vid:
@@ -190,8 +223,20 @@ def is_duplicate(
         if candidate_tokens and existing_tokens:
             overlap = len(candidate_tokens & existing_tokens)
             ratio = overlap / min(len(candidate_tokens), len(existing_tokens))
-            if overlap >= 2 and ratio >= 0.7:
+            if overlap >= 2 and ratio >= 0.6:
                 return True
+
+        # Core-concept anti-redundancy against the last 25 videos (catches near-variants in same niche)
+        if idx >= max(0, total_hist - 25) and cand_core:
+            exist_core = _core_concept_tokens(existing_title)
+            if exist_core:
+                core_overlap = len(cand_core & exist_core)
+                min_core = min(len(cand_core), len(exist_core))
+                core_ratio = core_overlap / min_core
+                if (core_overlap >= 2 and core_ratio >= 0.5) or (
+                    core_overlap >= 1 and min_core <= 2 and core_ratio >= 0.5
+                ):
+                    return True
     return False
 
 
@@ -201,7 +246,7 @@ def record_topic(
     history_path: Path = HISTORY_FILE,
     format_id: str = "",
 ) -> list[dict[str, Any]]:
-    """Append a completed topic to history.json and return the updated list."""
+    """Append a completed topic to history.json (including angle for anti-redundancy) and return updated list."""
     entries = load_history(history_path) if history is None else history
     if is_duplicate(topic.title, topic.slug, entries, youtube_video_id=topic.youtube_video_id):
         return entries
@@ -210,6 +255,7 @@ def record_topic(
         "slug": topic.slug,
         "title": topic.title,
         "category": topic.category,
+        "angle": (topic.angle or "").strip()[:180],
         "source_url": topic.source_url,
         "source": topic.source,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -439,10 +485,32 @@ def _ask_gemini_for_topics(
     from google.genai import types
 
     client = _create_gemini_client()
-    excluded_titles = [str(item.get("title", "")) for item in history if item.get("title")]
+    valid_hist = [item for item in history if isinstance(item, dict) and item.get("title")]
+    recent_slice = valid_hist[-30:]
+    older_slice = valid_hist[-80:-30] if len(valid_hist) > 30 else []
+    excluded_lines: list[str] = [f"- {str(item.get('title', '')).strip()}" for item in older_slice]
+    for item in recent_slice:
+        t_str = str(item.get("title", "")).strip()
+        ang = str(item.get("angle", "") or "").strip()
+        excluded_lines.append(f"- {t_str}" + (f" (angle déjà traité : {ang})" if ang else ""))
     if extra_excluded:
-        excluded_titles.extend(extra_excluded)
-    excluded_block = "\n".join(f"- {t}" for t in excluded_titles[-80:]) or "- (aucun)"
+        excluded_lines.extend(f"- {t}" for t in extra_excluded if str(t).strip())
+    excluded_block = "\n".join(excluded_lines[-80:]) or "- (aucun)"
+
+    subtheme_block = ""
+    if format_spec is not None and (
+        getattr(format_spec, "id", "") == "dark_psychology_fast"
+        or str(getattr(format_spec, "category", "")).lower() == "psychologie"
+    ):
+        from src.format_lab import pick_psychology_subtheme
+
+        st_name, st_examples = pick_psychology_subtheme(history)
+        subtheme_block = (
+            f"\nSOUS-THÈME PRIORITAIRE DU JOUR : **{st_name}**\n"
+            f"Exemples d'angles neufs à explorer : {st_examples}\n"
+            f"CONSIGNE ANTI-REDONDANCE : reste dans la niche Psychologie, mais choisis un mécanisme 100 % NOUVEAU — "
+            f"interdit de répéter un conseil déjà dit. Si tu complètes un grand sujet apprécié, aborde-le sous un angle complémentaire inédit.\n"
+        )
 
     recent_cats = [
         str(item.get("category", "")).strip()
@@ -479,7 +547,7 @@ FORMAT TESTÉ AUJOURD'HUI : **{format_spec.name}** (catégorie : `{format_spec.c
 
 CONSIGNE SPÉCIFIQUE DE CE FORMAT :
 {format_spec.topic_prompt_rules}
-
+{subtheme_block}
 RÈGLES GÉNÉRALES :
 - Zéro sujet mou, scolaire ou déjà vu. Chaque concept doit accrocher dès la 1re seconde et pousser à **commenter, enregistrer ou demander une suite**.
 {anti_repeat_note}
@@ -643,11 +711,15 @@ def select_topics(
         list(optimization_brief.get("preferred_categories") or []) if optimization_brief else []
     )
     opt_block = str(optimization_brief.get("prompt_block", "") or "") if optimization_brief else ""
-    custom_queries = (
-        [(format_spec.category, q) for q in format_spec.youtube_queries]
-        if format_spec is not None and getattr(format_spec, "youtube_queries", None)
-        else None
-    )
+    custom_queries = None
+    if format_spec is not None and getattr(format_spec, "youtube_queries", None):
+        all_q = list(format_spec.youtube_queries)
+        if len(all_q) > 3:
+            start = (len(history) * 3) % len(all_q)
+            rotated = [all_q[(start + i) % len(all_q)] for i in range(3)]
+            custom_queries = [(format_spec.category, q) for q in rotated]
+        else:
+            custom_queries = [(format_spec.category, q) for q in all_q]
 
     # 1. Primary sourcing: global viral Shorts via YouTube Data API v3
     yt_trends: list[dict[str, Any]] = []

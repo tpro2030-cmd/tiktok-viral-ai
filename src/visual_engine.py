@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
 import random
 import re
@@ -26,6 +27,7 @@ from src.config import (
     POLLINATIONS_HEIGHT,
     TARGET_HEIGHT,
     TARGET_WIDTH,
+    USED_VISUALS_FILE,
 )
 from src.http_retry import request_with_retry
 from src.scriptwriter import Scene
@@ -472,11 +474,56 @@ def _search_pixabay_videos(query: str, limit: int = 10) -> list[dict]:
     return results
 
 
+def load_used_visuals(path: Path = USED_VISUALS_FILE) -> dict[str, list[str]]:
+    """Load persisted stock clip IDs and Wikimedia URLs already used in previous videos."""
+    if not path.exists():
+        return {"stock_ids": [], "wikimedia_urls": []}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            stock_ids = [str(x) for x in (raw.get("stock_ids") or []) if str(x).strip()]
+            wiki_urls = [str(x) for x in (raw.get("wikimedia_urls") or []) if str(x).strip()]
+            return {"stock_ids": stock_ids, "wikimedia_urls": wiki_urls}
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.warning("Impossible de lire %s (%s) — mémoire visuelle vierge.", path, exc)
+    return {"stock_ids": [], "wikimedia_urls": []}
+
+
+def save_used_visuals(
+    state: dict[str, list[str]],
+    path: Path = USED_VISUALS_FILE,
+    max_entries: int = 160,
+) -> None:
+    """Persist deduplicated rolling history of used stock clip IDs & Wikimedia URLs."""
+    def _dedup_tail(items: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for item in reversed(items):
+            key = str(item).strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            out.append(key)
+            if len(out) >= max_entries:
+                break
+        out.reverse()
+        return out
+
+    cleaned = {
+        "stock_ids": _dedup_tail(state.get("stock_ids") or []),
+        "wikimedia_urls": _dedup_tail(state.get("wikimedia_urls") or []),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cleaned, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def _search_coverr_videos(
     query: str,
-    limit: int = 10,
+    limit: int = 20,
     disabled_providers: set[str] | None = None,
     error_counts: dict[str, int] | None = None,
+    page: int = 1,
+    sort: str = "popular",
 ) -> list[dict]:
     """Search Coverr API for free, watermark-free HD MP4 stock clips (prioritizing vertical)."""
     if disabled_providers is not None and "Coverr" in disabled_providers:
@@ -486,6 +533,8 @@ def _search_coverr_videos(
         return []
 
     page_size = max(3, min(20, limit))
+    safe_page = max(1, int(page))
+    safe_sort = (sort or "popular").strip() or "popular"
 
     def _run_query(q: str) -> list[dict]:
         try:
@@ -496,7 +545,8 @@ def _search_coverr_videos(
                     "query": q,
                     "urls": "true",
                     "filter": "is_premium:false",
-                    "sort": "popular",
+                    "sort": safe_sort,
+                    "page": safe_page,
                     "page_size": page_size,
                 },
                 headers={**HTTP_HEADERS, "x-api-key": COVERR_API_KEY},
@@ -570,8 +620,13 @@ def _search_coverr_videos(
             }
         )
 
-    results.sort(key=lambda c: (0 if c["is_vertical"] else 1, -c["height"]))
-    return results
+    # Shuffle within vertical/landscape buckets so repeated broad queries don't always pick index 0
+    rng = random.Random(f"{cleaned_query}:{safe_page}:{safe_sort}:{int(time.time() // 300)}")
+    vertical = [c for c in results if c["is_vertical"]]
+    landscape = [c for c in results if not c["is_vertical"]]
+    rng.shuffle(vertical)
+    rng.shuffle(landscape)
+    return vertical + landscape
 
 
 def _download_stock_video(video_url: str, output_path: Path, label: str = "Stock Video Download") -> Path | None:
@@ -607,7 +662,7 @@ def _try_fetch_stock_video(
     disabled_providers: set[str] | None = None,
     error_counts: dict[str, int] | None = None,
 ) -> tuple[Path, dict] | None:
-    """Try Coverr, Pixabay, then Pexels for a unique HD stock MP4 clip matching the scene."""
+    """Try Coverr (with auto-pagination past already-used clips), Pixabay, then Pexels."""
     providers: list[tuple[str, object]] = []
     if COVERR_API_KEY:
         providers.append(("Coverr", _search_coverr_videos))
@@ -620,26 +675,47 @@ def _try_fetch_stock_video(
         if disabled_providers is not None and provider_name in disabled_providers:
             continue
         if provider_name == "Coverr":
-            candidates = search_fn(
-                stock_query,
-                disabled_providers=disabled_providers,
-                error_counts=error_counts,
-            )
-            if (
-                not candidates
-                and fallback_query
-                and fallback_query != stock_query
-                and not (disabled_providers is not None and "Coverr" in disabled_providers)
-            ):
+            for page, sort in ((1, "popular"), (2, "popular"), (1, "newest")):
+                if disabled_providers is not None and "Coverr" in disabled_providers:
+                    break
                 candidates = search_fn(
-                    fallback_query,
+                    stock_query,
                     disabled_providers=disabled_providers,
                     error_counts=error_counts,
+                    page=page,
+                    sort=sort,
                 )
-        else:
-            candidates = search_fn(stock_query)
-            if not candidates and fallback_query and fallback_query != stock_query:
-                candidates = search_fn(fallback_query)
+                if (
+                    not candidates
+                    and fallback_query
+                    and fallback_query != stock_query
+                    and not (disabled_providers is not None and "Coverr" in disabled_providers)
+                ):
+                    candidates = search_fn(
+                        fallback_query,
+                        disabled_providers=disabled_providers,
+                        error_counts=error_counts,
+                        page=page,
+                        sort=sort,
+                    )
+                for cand in candidates:
+                    if cand["id"] in used_stock_ids:
+                        continue
+                    downloaded = _download_stock_video(
+                        cand["url"],
+                        mp4_path,
+                        label=f"{provider_name} Video Download",
+                    )
+                    if downloaded is not None:
+                        used_stock_ids.add(cand["id"])
+                        return downloaded, cand
+                if not candidates:
+                    break
+            continue
+
+        candidates = search_fn(stock_query)
+        if not candidates and fallback_query and fallback_query != stock_query:
+            candidates = search_fn(fallback_query)
         for cand in candidates:
             if cand["id"] in used_stock_ids:
                 continue
@@ -659,17 +735,28 @@ def generate_scene_images(
     topic: Topic,
     output_dir: Path,
     prefer_stock_video: bool = True,
+    used_visuals_path: Path = USED_VISUALS_FILE,
 ) -> list[Path]:
-    """Generate hybrid scene assets (Coverr/Pixabay/Pexels HD clips when enabled + 1080x2120 AI PNGs + Wikimedia)."""
+    """Generate hybrid scene assets with persistent cross-video deduplication across runs."""
     output_dir.mkdir(parents=True, exist_ok=True)
     asset_paths: list[Path] = []
-    used_wikimedia_urls: set[str] = set()
-    used_stock_ids: set[str] = set()
+    used_state = load_used_visuals(used_visuals_path)
+    used_wikimedia_urls: set[str] = set(used_state["wikimedia_urls"])
+    used_stock_ids: set[str] = set(used_state["stock_ids"])
+    new_stock_ids: list[str] = []
+    new_wiki_urls: list[str] = []
     disabled_providers: set[str] = set()
     error_counts: dict[str, int] = {}
-    base_seed = abs(hash(topic.slug)) % 100_000
+    base_seed = abs(hash(f"{topic.slug}:{int(time.time())}")) % 100_000
     has_stock_api = bool(COVERR_API_KEY or PIXABAY_API_KEY or PEXELS_API_KEY)
     use_stock = bool(prefer_stock_video and has_stock_api)
+
+    if used_stock_ids or used_wikimedia_urls:
+        logger.info(
+            "Mémoire anti-doublon visuel : %d clips stock & %d images déjà utilisés exclus.",
+            len(used_stock_ids),
+            len(used_wikimedia_urls),
+        )
 
     for idx, scene in enumerate(scenes):
         png_path = output_dir / f"scene_{scene.index:02d}.png"
@@ -690,6 +777,7 @@ def generate_scene_images(
             )
             if fetched is not None:
                 downloaded, cand = fetched
+                new_stock_ids.append(str(cand["id"]))
                 logger.info(
                     "Scène %d sauvegardée (%s, %dx%d, %.1fs) : %s",
                     scene.index,
@@ -716,6 +804,7 @@ def generate_scene_images(
             )
             if fetched is not None:
                 downloaded, cand = fetched
+                new_stock_ids.append(str(cand["id"]))
                 logger.info(
                     "Scène %d sauvegardée (%s_hook, %dx%d, %.1fs) : %s",
                     scene.index,
@@ -740,6 +829,7 @@ def generate_scene_images(
                 if img is not None:
                     image = img
                     used_wikimedia_urls.add(candidate_url)
+                    new_wiki_urls.append(candidate_url)
                     source_used = "wikipedia_pageimages"
                     break
 
@@ -755,6 +845,7 @@ def generate_scene_images(
                 if img is not None:
                     image = img
                     used_wikimedia_urls.add(candidate_url)
+                    new_wiki_urls.append(candidate_url)
                     source_used = "wikimedia"
                     break
 
@@ -764,6 +855,7 @@ def generate_scene_images(
             if img is not None:
                 image = img
                 used_wikimedia_urls.add(topic.fallback_image_url)
+                new_wiki_urls.append(topic.fallback_image_url)
                 source_used = "source_lead"
 
         if image is None:
@@ -774,6 +866,11 @@ def generate_scene_images(
         image.save(png_path, format="PNG")
         logger.info("Scène %d sauvegardée (%s, %dx%d) : %s", scene.index, source_used, image.size[0], image.size[1], png_path.name)
         asset_paths.append(png_path)
+
+    if new_stock_ids or new_wiki_urls:
+        used_state["stock_ids"] = used_state.get("stock_ids", []) + new_stock_ids
+        used_state["wikimedia_urls"] = used_state.get("wikimedia_urls", []) + new_wiki_urls
+        save_used_visuals(used_state, used_visuals_path)
 
     return asset_paths
 
