@@ -41,15 +41,15 @@ on:
           - mindblowing_3d_pov
           - emotional_actors
       tiktok_privacy_level:
-        description: 'Confidentialité Direct Post TikTok (SELF_ONLY obligatoire en Sandbox)'
+        description: 'Confidentialité Direct Post TikTok (PUBLIC_TO_EVERYONE actif en Production)'
         required: false
-        default: 'SELF_ONLY'
+        default: 'PUBLIC_TO_EVERYONE'
         type: choice
         options:
-          - SELF_ONLY
           - PUBLIC_TO_EVERYONE
           - MUTUAL_FOLLOW_FRIENDS
           - FOLLOWER_OF_CREATOR
+          - SELF_ONLY
       skip_publish:
         description: 'Générer uniquement les Artifacts sans publier sur TikTok'
         required: false
@@ -113,7 +113,7 @@ jobs:
           GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          TIKTOK_PRIVACY_LEVEL: ${{ github.event.inputs.tiktok_privacy_level || vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
+          TIKTOK_PRIVACY_LEVEL: ${{ github.event.inputs.tiktok_privacy_level || vars.TIKTOK_PRIVACY_LEVEL || 'PUBLIC_TO_EVERYONE' }}
           VIDEO_COUNT: ${{ github.event.inputs.video_count || '1' }}
           VIDEO_FORMAT: ${{ github.event.inputs.video_format || vars.VIDEO_FORMAT || 'auto' }}
           LAB_FORMAT: ${{ github.event.inputs.lab_format || vars.LAB_FORMAT || 'auto' }}
