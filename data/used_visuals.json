@@ -23,7 +23,16 @@
     "coverr:0Pab3nR95c",
     "coverr:fjeMausAYR",
     "coverr:J6Hvqlo7iX",
-    "coverr:DwQZ5Kaa3q"
+    "coverr:DwQZ5Kaa3q",
+    "coverr:6nBYhsmLOz"
   ],
-  "wikimedia_urls": []
+  "wikimedia_urls": [
+    "https://upload.wikimedia.org/wikipedia/commons/7/7e/Rick_Moody.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+    "https://upload.wikimedia.org/wikipedia/commons/b/bd/Bartow-pell-mansion.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+    "https://upload.wikimedia.org/wikipedia/commons/f/f5/Nikolaj_Alexandrowitsch_Jaroschenko_004.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+    "https://upload.wikimedia.org/wikipedia/commons/6/63/Old_man_of_hoy2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+    "https://upload.wikimedia.org/wikipedia/commons/c/cc/Anglepoise_1227.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+    "https://upload.wikimedia.org/wikipedia/commons/d/de/Columbine_Shooting_Security_Camera.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original",
+    "https://upload.wikimedia.org/wikipedia/commons/7/76/Kutn%C3%A1_Hora_-_View_North_on_Gothic_spiral_staircase.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=original"
+  ]
 }
