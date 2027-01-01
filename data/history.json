@@ -459,5 +459,15 @@
     "created_at": "2026-12-31T19:40:38.096287+00:00",
     "youtube_video_id": "WrVT1w9WVJY",
     "format_id": "dark_psychology_fast"
+  },
+  {
+    "slug": "le-piege-de-l-effet-spotlight-tout-le-monde-s-en-fout",
+    "title": "Le piège de l'effet Spotlight : tout le monde s'en fout",
+    "category": "Psychologie",
+    "angle": "Pourquoi tu penses que tout le monde analyse tes moindres faits et gestes alors qu'ils sont obnubilés par eux-mêmes.",
+    "source_url": "https://fr.wikipedia.org/wiki/Effet_de_projecteur",
+    "source": "youtube_viral",
+    "created_at": "2027-01-01T10:00:58.101705+00:00",
+    "format_id": "dark_psychology_fast"
   }
 ]
